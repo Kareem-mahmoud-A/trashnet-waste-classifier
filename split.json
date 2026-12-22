@@ -1,0 +1,17 @@
+{
+  "classes": [
+    "cardboard",
+    "glass",
+    "metal",
+    "paper",
+    "plastic",
+    "trash"
+  ],
+  "size": 96,
+  "seed": 42,
+  "counts": {
+    "train": 1768,
+    "val": 379,
+    "test": 380
+  }
+}

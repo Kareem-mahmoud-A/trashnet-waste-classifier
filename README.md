@@ -2,6 +2,10 @@
 
 Six kinds of household waste, 2,527 photos, one small CNN trained from scratch on a CPU. The model gets **68.4% of held-out photos right (macro-F1 0.672, top-3 93.4%)**, against **47.9% (macro-F1 0.455)** for a pixel-and-colour baseline.
 
+![The demo page: held-out waste photos with the true class, the predicted class and the confidence.](https://kareem-mahmoud-a.github.io/shot-trashnet.png)
+
+*The demo page, showing held-out photos and what the CNN confuses.*
+
 **Live demo:** https://kareem-mahmoud-a.github.io/trashnet-waste-classifier/ - the held-out photos the model got wrong, filterable by true class and predicted class.
 
 ## The question

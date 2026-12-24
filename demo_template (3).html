@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TrashNet — what a waste classifier actually gets right</title>
+<meta name="description" content="A from-scratch CNN sorts waste into six classes at 68.4% accuracy on 380 held-out photos. The confusion matrix, the per-class errors and the training run behind that number.">
+<style>
+  :root{
+    --paper:#f6f2e9;
+    --paper-2:#fdfaf3;
+    --ink:#171512;
+    --ink-2:#423d35;
+    --muted:#77705f;
+    --rule:#dcd4c3;
+    --rule-2:#ebe4d4;
+    --accent:#8a5a12;
+    --accent-2:#b98428;
+    --bad:#8d2f1c;
+    --good:#3d6136;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,"Times New Roman",serif;
+    --sans:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 var(--sans)}
+  a{color:var(--accent);text-underline-offset:2px}
+  .wrap{max-width:1060px;margin:0 auto;padding:0 24px}
+
+  header.mast{border-bottom:1px solid var(--rule)}
+  header.mast .wrap{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:18px 0;flex-wrap:wrap}
+  .brand b{font:600 21px/1 var(--serif)}
+  .brand span{color:var(--muted);font-size:12.5px;letter-spacing:.09em;text-transform:uppercase;margin-left:12px}
+  .mast-note{font-size:12.5px;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}
+
+  section{padding:46px 0;border-top:1px solid var(--rule)}
+  section.first{border-top:0}
+  h2{font:500 26px/1.25 var(--serif);margin:0 0 10px;display:flex;gap:13px;align-items:baseline}
+  h2 .num{font:12px/1 var(--mono);color:var(--muted);letter-spacing:.08em;padding-top:6px}
+  h3{font:600 15px/1.3 var(--sans);margin:0 0 6px}
+  p{margin:0 0 14px}
+  .lede{color:var(--ink-2);max-width:68ch;font-size:16.5px}
+
+  /* headline */
+  .hero{padding:44px 0 10px}
+  .hero h1{font:500 clamp(30px,4.4vw,44px)/1.15 var(--serif);margin:0 0 14px;letter-spacing:-.01em;max-width:20ch}
+  .hero .sub{color:var(--ink-2);max-width:60ch;font-size:16.5px}
+  .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);margin-top:26px}
+  .kpi{padding:18px 18px 16px;border-right:1px solid var(--rule-2)}
+  .kpi:last-child{border-right:0}
+  .kpi .k{font:11.5px/1 var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);display:block;margin-bottom:9px}
+  .kpi .v{font:500 34px/1 var(--serif);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+  .kpi .n{font-size:12.5px;color:var(--muted);margin-top:6px;display:block}
+
+  /* matrix */
+  .matrix-wrap{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:34px;align-items:start}
+  table.cm{border-collapse:collapse;font:13px/1.2 var(--mono);width:100%}
+  table.cm th{font:600 11px/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:6px 4px;text-align:center;font-weight:600}
+  table.cm th.rowh{text-align:right;padding-right:8px;white-space:nowrap}
+  table.cm td{padding:0}
+  table.cm button{
+    width:100%;border:1px solid var(--paper);background:#fff;padding:11px 4px;font:inherit;cursor:pointer;
+    font-variant-numeric:tabular-nums;color:var(--ink)
+  }
+  table.cm button:hover{outline:2px solid var(--accent);outline-offset:-2px}
+  table.cm button.sel{outline:2px solid var(--ink);outline-offset:-2px}
+  table.cm tr:hover td{background:var(--paper-2)}
+  .axis-note{font-size:12.5px;color:var(--muted);margin-top:10px}
+  .readout{border:1px solid var(--rule);background:var(--paper-2);padding:16px 18px}
+  .readout .big{font:500 26px/1.2 var(--serif);margin:0 0 6px}
+  .readout p{font-size:14.5px;color:var(--ink-2);margin:0 0 10px}
+  .readout p:last-child{margin:0}
+  .switch{display:inline-flex;border:1px solid var(--rule);margin:0 0 14px}
+  .switch button{background:var(--paper-2);border:0;padding:7px 12px;font:13px var(--sans);cursor:pointer;color:var(--ink-2)}
+  .switch button[aria-pressed="true"]{background:var(--ink);color:var(--paper-2)}
+
+  /* tables */
+  table.data{width:100%;border-collapse:collapse;font-size:14.5px}
+  table.data th{font:600 11.5px/1.3 var(--sans);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);text-align:left;padding:9px 10px;border-bottom:1px solid var(--rule)}
+  table.data td{padding:9px 10px;border-bottom:1px solid var(--rule-2)}
+  td.n,th.n{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums}
+  .bar{position:relative;height:9px;background:var(--rule-2);min-width:70px}
+  .bar span{position:absolute;left:0;top:0;bottom:0;background:var(--accent-2)}
+  .scroll{overflow-x:auto}
+
+  /* chart */
+  .chartcard{border:1px solid var(--rule);background:var(--paper-2);padding:16px 14px 6px}
+  canvas{display:block;width:100%;height:300px}
+  .legend{display:flex;gap:18px;flex-wrap:wrap;font-size:13px;color:var(--ink-2);padding:8px 2px 4px}
+  .legend i{display:inline-block;width:22px;border-top:2px solid var(--accent);vertical-align:middle;margin-right:7px}
+  .legend i.dash{border-top-style:dashed;border-top-color:var(--muted)}
+
+  .cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+  .card{border:1px solid var(--rule);background:var(--paper-2);padding:18px}
+  .card .k{font:11.5px/1 var(--mono);color:var(--muted);letter-spacing:.09em;text-transform:uppercase;display:block;margin-bottom:9px}
+  .card p{font-size:14px;color:var(--ink-2);margin:0 0 9px}
+  .card p:last-child{margin:0}
+  .weak{border:1px solid var(--bad);background:#fbf0ec;padding:18px 20px;margin-top:20px}
+  .weak h3{color:var(--bad)}
+  .weak p{color:#5c2a1d;margin:0}
+  ul.tight{padding-left:20px;color:var(--ink-2);margin:0 0 14px}
+  ul.tight li{margin-bottom:7px}
+  .cols2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:34px}
+  footer{border-top:1px solid var(--rule);padding:26px 0 44px;color:var(--muted);font-size:13.5px}
+  footer p{margin:0 0 8px;max-width:80ch}
+  .mono{font-family:var(--mono)}
+
+  @media (max-width:880px){
+    .matrix-wrap{grid-template-columns:1fr;gap:22px}
+    .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .kpi:nth-child(2){border-right:0}
+    .kpi:nth-child(1),.kpi:nth-child(2){border-bottom:1px solid var(--rule-2)}
+    .cards,.cols2{grid-template-columns:1fr}
+    canvas{height:250px}
+    section{padding:36px 0}
+    h2{font-size:22px}
+    table.cm button{padding:9px 2px;font-size:12px}
+  }
+</style>
+</head>
+<body>
+
+<header class="mast">
+  <div class="wrap">
+    <div class="brand"><b>TrashNet</b><span>Waste classification · six classes</span></div>
+    <div class="mast-note">Held-out results · no live model</div>
+  </div>
+</header>
+
+<main>
+  <section class="hero first">
+    <div class="wrap">
+      <h1>A waste classifier that is right 68% of the time, and sure about the wrong 32%</h1>
+      <p class="sub">A convolutional network built from scratch sorts waste photos into cardboard, glass, metal, paper, plastic and trash. It was scored once, on 380 photos it never saw. This page shows the whole score — including the class it fails at, and the fact that its own weights are not in this repository.</p>
+      <div class="kpis" id="kpis"></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2><span class="num">01</span> Where the errors actually go</h2>
+      <p class="lede">Rows are the true class, columns are what the network said. A strong diagonal is what a working classifier looks like; the bright cells off it are the story. Pick a cell to read it out.</p>
+      <div class="matrix-wrap">
+        <div>
+          <div class="switch" role="group" aria-label="Matrix values">
+            <button id="btn-count" aria-pressed="true" type="button">Counts</button>
+            <button id="btn-pct" aria-pressed="false" type="button">Row share</button>
+          </div>
+          <div class="scroll"><table class="cm" id="cm"></table></div>
+          <p class="axis-note" id="cm-note"></p>
+        </div>
+        <div class="readout" id="readout"></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2><span class="num">02</span> Per class, the same story</h2>
+      <p class="lede">Precision is how often a predicted label is right; recall is how much of a class the model finds. Trash has the highest recall and by far the lowest precision, which is the shape of a catch-all.</p>
+      <div class="scroll">
+        <table class="data" id="perclass">
+          <thead><tr><th>Class</th><th class="n">Photos</th><th class="n">Precision</th><th class="n">Recall</th><th class="n">F1</th><th style="width:26%">F1</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="weak" id="weak"></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2><span class="num">03</span> How sure it is when it is wrong</h2>
+      <p class="lede" id="conf-lede"></p>
+      <div class="scroll">
+        <table class="data" id="conf">
+          <thead><tr><th>Confidence band</th><th class="n">Photos</th><th class="n">Right</th><th class="n">Wrong</th><th class="n">Accuracy in band</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="axis-note" id="conf-note"></p>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2><span class="num">04</span> The training run behind the number</h2>
+      <p class="lede">Thirty epochs on 1,768 training photos, with 379 held back for validation. The validation curve is not smooth, which is why the run kept its best epoch rather than its last.</p>
+      <div class="chartcard">
+        <canvas id="curve" aria-label="Training loss and validation macro F1 by epoch" role="img"></canvas>
+        <div class="legend"><span><i></i>Validation macro F1</span><span><i class="dash"></i>Training loss</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2><span class="num">05</span> What it is compared against</h2>
+      <p class="lede">A logistic regression on 32×32 pixels and colour histograms, trained on the same split. The gap between them is the value the convolutional layers add, and it is the reason the second model exists at all.</p>
+      <div class="cards" id="compare"></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2><span class="num">06</span> Method and limits</h2>
+      <div class="cols2">
+        <div>
+          <h3>How it was scored</h3>
+          <ul class="tight">
+            <li>2,527 photos from the TrashNet set, split 1,768 train / 379 validation / 380 test by a fixed seed (42).</li>
+            <li>One pass over the test split. No tuning against it, no re-runs to pick a nicer number.</li>
+            <li>Every figure on this page is read from <span class="mono">cnn_metrics.json</span>, <span class="mono">baseline_metrics.json</span> and <span class="mono">predictions.json</span> in this repository, and the build script fails if one changes.</li>
+          </ul>
+        </div>
+        <div>
+          <h3>What this cannot do</h3>
+          <ul class="tight">
+            <li>The trained weights are not in this repository, so there is no upload box here and no live prediction. Adding one would mean shipping a model that does not exist.</li>
+            <li>TrashNet is studio-lit photos of single objects on white backgrounds. A phone photo of a dirty bin is a different problem.</li>
+            <li>Six classes is a toy version of recycling. Real sorting has composites, films and contamination.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Dataset: TrashNet (Gary Thung and Mindy Yang, Stanford). Model, baseline and figures trained in this repository by <span class="mono">train_cnn.py</span> and <span class="mono">baseline_lr.py</span>.</p>
+    <p>This page is a static file. Nothing is uploaded, nothing is classified here, and no request leaves your browser.</p>
+  </div>
+</footer>
+
+<script>
+const D = __DATA__;
+const CLASSES = D.cnn.classes;
+const CM = D.cnn.confusion_matrix;
+const PC = D.cnn.per_class;
+const BASE = D.base.per_class;
+const ITEMS = D.preds.items;
+
+const $ = (id) => document.getElementById(id);
+const pct = (v, d = 1) => (v * 100).toFixed(d) + "%";
+
+/* headline numbers */
+$("kpis").innerHTML = [
+  { k: "Test accuracy", v: pct(D.cnn.accuracy), n: D.cnn.test_n + " held-out photos" },
+  { k: "Macro F1", v: D.cnn.macro_f1.toFixed(3), n: "six classes, equally weighted" },
+  { k: "Top-3 accuracy", v: pct(D.cnn.top3_accuracy), n: "right answer in the first three" },
+  { k: "Parameters", v: (D.cnn.params / 1000).toFixed(0) + "k", n: "trained from scratch, " + D.cnn.epochs + " epochs" },
+].map((x) => '<div class="kpi"><span class="k">' + x.k + '</span><span class="v">' + x.v + '</span><span class="n">' + x.n + "</span></div>").join("");
+
+/* confusion matrix */
+let mode = "count";
+let selected = null;
+
+function shade(v, max) {
+  if (!v) return "#ffffff";
+  const t = Math.min(1, Math.sqrt(v / max));
+  const r = Math.round(255 - t * 120), g = Math.round(250 - t * 130), b = Math.round(240 - t * 150);
+  return "rgb(" + r + "," + g + "," + b + ")";
+}
+
+function renderCM() {
+  const rowMax = CM.map((row) => row.reduce((a, b) => a + b, 0));
+  const max = Math.max(...CM.flat());
+  let html = "<thead><tr><th></th>";
+  CLASSES.forEach((c) => { html += '<th scope="col">' + c + "</th>"; });
+  html += "</tr></thead><tbody>";
+  CM.forEach((row, i) => {
+    html += '<tr><th class="rowh" scope="row">' + CLASSES[i] + "</th>";
+    row.forEach((v, j) => {
+      const share = rowMax[i] ? v / rowMax[i] : 0;
+      const label = mode === "count" ? String(v) : Math.round(share * 100) + "%";
+      const bg = mode === "count" ? shade(v, max) : shade(share * rowMax[i] * 1.2, max);
+      const sel = selected && selected[0] === i && selected[1] === j ? " sel" : "";
+      html += '<td><button type="button" class="' + sel.trim() + '" style="background:' + bg + '" data-i="' + i + '" data-j="' + j + '">' + label + "</button></td>";
+    });
+    html += "</tr>";
+  });
+  html += "</tbody>";
+  $("cm").innerHTML = html;
+  $("cm").querySelectorAll("button").forEach((b) => {
+    b.onclick = () => { selected = [Number(b.dataset.i), Number(b.dataset.j)]; renderCM(); renderReadout(); };
+  });
+  $("cm-note").textContent = mode === "count"
+    ? "Cell values are photo counts. Row totals are the number of test photos in that class."
+    : "Cell values are the share of that row's photos. The diagonal is recall for that class.";
+}
+
+function renderReadout() {
+  const el = $("readout");
+  if (!selected) {
+    const correct = CM.reduce((a, row, i) => a + row[i], 0);
+    el.innerHTML = '<p class="big">' + correct + " of " + D.cnn.test_n + " correct</p>" +
+      "<p>Pick any cell in the matrix to read that pair out. The largest off-diagonal cell is where the classifier does most of its damage.</p>" +
+      "<p>Every error here is a real photo it got wrong, not a hypothetical.</p>";
+    return;
+  }
+  const [i, j] = selected;
+  const v = CM[i][j];
+  const total = CM[i].reduce((a, b) => a + b, 0);
+  if (i === j) {
+    el.innerHTML = '<p class="big">' + v + " correct " + CLASSES[i] + "</p>" +
+      "<p>Recall for " + CLASSES[i] + ": " + pct(v / total) + " of " + total + " photos.</p>" +
+      "<p>The rest were spread across the other classes; the matrix shows where.</p>";
+    return;
+  }
+  const back = CM[j][i];
+  el.innerHTML = '<p class="big">' + v + " " + CLASSES[i] + " called " + CLASSES[j] + "</p>" +
+    "<p>That is " + pct(v / total) + " of all " + CLASSES[i] + " photos, and " + pct(v / CM.reduce((a, r) => a + r[j], 0)) + " of everything labelled " + CLASSES[j] + ".</p>" +
+    "<p>In the other direction, " + back + " " + CLASSES[j] + " photos were called " + CLASSES[i] + ".</p>";
+}
+
+$("btn-count").onclick = () => { mode = "count"; $("btn-count").setAttribute("aria-pressed", "true"); $("btn-pct").setAttribute("aria-pressed", "false"); renderCM(); };
+$("btn-pct").onclick = () => { mode = "pct"; $("btn-pct").setAttribute("aria-pressed", "true"); $("btn-count").setAttribute("aria-pressed", "false"); renderCM(); };
+
+renderCM();
+renderReadout();
+
+/* per class */
+const rows = CLASSES.map((c) => {
+  const p = PC[c];
+  return { c, n: p.support, prec: p.precision, rec: p.recall, f1: p["f1-score"], bf1: BASE[c]["f1-score"] };
+});
+$("perclass").querySelector("tbody").innerHTML = rows.map((r) =>
+  "<tr><td>" + r.c + '</td><td class="n">' + r.n + '</td><td class="n">' + r.prec.toFixed(2) +
+  '</td><td class="n">' + r.rec.toFixed(2) + '</td><td class="n">' + r.f1.toFixed(3) +
+  '</td><td><span class="bar"><span style="width:' + (r.f1 * 100).toFixed(0) + '%"></span></span></td></tr>'
+).join("");
+
+const worst = rows.slice().sort((a, b) => a.prec - b.prec)[0];
+const trashRow = CM[CLASSES.indexOf("trash")];
+const trashCol = CM.map((r) => r[CLASSES.indexOf("trash")]).reduce((a, b) => a + b, 0);
+$("weak").innerHTML = "<h3>The honest weakness</h3><p><b>" + worst.c + "</b> has a precision of " + worst.prec.toFixed(2) +
+  ". Of " + trashCol + " photos the model labelled trash, only " + CM[CLASSES.indexOf("trash")][CLASSES.indexOf("trash")] +
+  " actually were. It is the class a person would most want to trust, because a wrong label there means recyclable material goes to landfill — and it is the class the model is least reliable on.</p>";
+
+/* confidence bands */
+const bands = [[0, 0.4], [0.4, 0.6], [0.6, 0.8], [0.8, 1.0001]];
+const bt = bands.map(([lo, hi]) => {
+  const inBand = ITEMS.filter((x) => x.conf >= lo && x.conf < hi);
+  const right = inBand.filter((x) => x.true === x.pred).length;
+  return { label: Math.round(lo * 100) + "–" + Math.round(hi * 100) + "%", n: inBand.length, right, wrong: inBand.length - right };
+});
+$("conf").querySelector("tbody").innerHTML = bt.map((b) =>
+  "<tr><td>" + b.label + '</td><td class="n">' + b.n + '</td><td class="n">' + b.right + '</td><td class="n">' + b.wrong +
+  '</td><td class="n">' + (b.n ? pct(b.right / b.n) : "—") + "</td></tr>"
+).join("");
+
+const rescued = ITEMS.filter((x) => x.true !== x.pred && x.top3 && x.top3[0] !== x.true && x.top3.includes(x.true)).length;
+const wrong = ITEMS.filter((x) => x.true !== x.pred).length;
+$("conf-lede").textContent = "The network is right " + pct(D.cnn.accuracy) + " of the time, and its top-three answer contains the right class " +
+  pct(D.cnn.top3_accuracy) + " of the time. That gap is worth reading carefully: " + rescued + " of the " + wrong +
+  " misses had the correct label in second or third place, so the ranking is often better than the decision.";
+$("conf-note").textContent = "Confidence is the softmax value the model gave its chosen class. A well-calibrated model would have high accuracy in the high bands; the table shows whether it does.";
+
+/* comparison cards */
+const cnnCard = { k: "CNN from scratch", acc: D.cnn.accuracy, f1: D.cnn.macro_f1, extra: D.cnn.params.toLocaleString() + " parameters, 64×64 input, class-weighted loss" };
+const baseCard = { k: "Logistic regression", acc: D.base.accuracy, f1: D.base.macro_f1, extra: D.base.n_features.toLocaleString() + " features: 32×32 pixels plus colour histograms" };
+$("compare").innerHTML = [cnnCard, baseCard].map((c) =>
+  '<div class="card"><span class="k">' + c.k + "</span>" +
+  '<p style="font:500 30px/1 var(--serif);margin:6px 0 4px">' + pct(c.acc) + "</p>" +
+  '<p style="margin:0 0 10px;color:var(--muted);font-size:13px">accuracy · macro F1 ' + c.f1.toFixed(3) + "</p>" +
+  "<p>" + c.extra + "</p></div>"
+).join("") + '<div class="card"><span class="k">Gap</span>' +
+  '<p style="font:500 30px/1 var(--serif);margin:6px 0 4px">+' + ((D.cnn.accuracy - D.base.accuracy) * 100).toFixed(1) + " pts</p>" +
+  '<p style="margin:0 0 10px;color:var(--muted);font-size:13px">accuracy over the baseline</p>' +
+  "<p>Both models saw the same split. The convolutional layers are what buy the difference, at roughly five times the parameter count of the baseline's feature space.</p></div>";
+
+/* training curve */
+const canvas = $("curve");
+function fit() {
+  if (!canvas.dataset.h) canvas.dataset.h = String(parseFloat(getComputedStyle(canvas).height) || 300);
+  const h = parseFloat(canvas.dataset.h);
+  const w = canvas.clientWidth || 800;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+  canvas.style.height = h + "px";
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { ctx, w, h };
+}
+
+function drawCurve() {
+  const H = D.hist;
+  const { ctx, w, h } = fit();
+  ctx.clearRect(0, 0, w, h);
+  const padL = 42, padR = 44, padT = 16, padB = 30;
+  const iw = w - padL - padR, ih = h - padT - padB;
+  const n = H.length;
+  const x = (i) => padL + (iw * i) / Math.max(1, n - 1);
+  const f1max = 1;
+  const lossMax = Math.ceil(Math.max(...H.map((e) => e.train_loss)) * 10) / 10;
+  const yF1 = (v) => padT + ih - ih * (v / f1max);
+  const yLoss = (v) => padT + ih - ih * (v / lossMax);
+
+  ctx.strokeStyle = "#ebe4d4"; ctx.lineWidth = 1;
+  ctx.fillStyle = "#77705f"; ctx.font = "11px ui-monospace, monospace";
+  for (let v = 0; v <= 1.0001; v += 0.25) {
+    const yy = Math.round(yF1(v)) + .5;
+    ctx.beginPath(); ctx.moveTo(padL, yy); ctx.lineTo(w - padR, yy); ctx.stroke();
+    ctx.fillText(v.toFixed(2), 6, yy + 4);
+  }
+  // loss axis labels on the right
+  for (let v = 0; v <= lossMax + 1e-9; v += lossMax / 4) {
+    const yy = Math.round(yLoss(v)) + .5;
+    ctx.fillStyle = "#9a9384";
+    ctx.fillText(v.toFixed(2), w - padR + 6, yy + 4);
+  }
+  // epoch ticks
+  ctx.fillStyle = "#77705f";
+  H.forEach((e, i) => {
+    if (e.epoch % 5 !== 0) return;
+    const px = Math.round(x(i)) + .5;
+    ctx.strokeStyle = "#ebe4d4";
+    ctx.beginPath(); ctx.moveTo(px, padT + ih); ctx.lineTo(px, padT + ih + 4); ctx.stroke();
+    ctx.fillText(String(e.epoch), px - 4, padT + ih + 18);
+  });
+
+  // val f1 line
+  ctx.beginPath();
+  H.forEach((e, i) => { const px = x(i), py = yF1(e.val_macro_f1); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+  ctx.strokeStyle = "#8a5a12"; ctx.lineWidth = 2; ctx.stroke();
+
+  // best epoch marker
+  const best = H.reduce((a, b) => (b.val_macro_f1 > a.val_macro_f1 ? b : a), H[0]);
+  const bi = H.indexOf(best);
+  ctx.beginPath(); ctx.arc(x(bi), yF1(best.val_macro_f1), 4, 0, Math.PI * 2);
+  ctx.fillStyle = "#8a5a12"; ctx.fill();
+  ctx.fillStyle = "#423d35"; ctx.font = "11px system-ui, sans-serif";
+  ctx.fillText("best epoch " + best.epoch, Math.min(x(bi) + 8, w - padR - 70), yF1(best.val_macro_f1) - 8);
+
+  // loss line
+  ctx.beginPath();
+  H.forEach((e, i) => { const px = x(i), py = yLoss(e.train_loss); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+  ctx.strokeStyle = "#77705f"; ctx.lineWidth = 1.4; ctx.setLineDash([5, 4]); ctx.stroke(); ctx.setLineDash([]);
+
+  ctx.fillStyle = "#77705f"; ctx.font = "11px system-ui, sans-serif";
+  ctx.fillText("epoch", w - padR - 30, padT + ih + 18);
+}
+
+requestAnimationFrame(drawCurve);
+window.addEventListener("resize", () => { drawCurve(); });
+</script>
+</body>
+</html>

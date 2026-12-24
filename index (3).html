@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TrashNet — what a waste classifier actually gets right</title>
+<meta name="description" content="A from-scratch CNN sorts waste into six classes at 68.4% accuracy on 380 held-out photos. The confusion matrix, the per-class errors and the training run behind that number.">
+<style>
+  :root{
+    --paper:#f6f2e9;
+    --paper-2:#fdfaf3;
+    --ink:#171512;
+    --ink-2:#423d35;
+    --muted:#77705f;
+    --rule:#dcd4c3;
+    --rule-2:#ebe4d4;
+    --accent:#8a5a12;
+    --accent-2:#b98428;
+    --bad:#8d2f1c;
+    --good:#3d6136;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,"Times New Roman",serif;
+    --sans:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 var(--sans)}
+  a{color:var(--accent);text-underline-offset:2px}
+  .wrap{max-width:1060px;margin:0 auto;padding:0 24px}
+
+  header.mast{border-bottom:1px solid var(--rule)}
+  header.mast .wrap{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:18px 0;flex-wrap:wrap}
+  .brand b{font:600 21px/1 var(--serif)}
+  .brand span{color:var(--muted);font-size:12.5px;letter-spacing:.09em;text-transform:uppercase;margin-left:12px}
+  .mast-note{font-size:12.5px;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}
+
+  section{padding:46px 0;border-top:1px solid var(--rule)}
+  section.first{border-top:0}
+  h2{font:500 26px/1.25 var(--serif);margin:0 0 10px;display:flex;gap:13px;align-items:baseline}
+  h2 .num{font:12px/1 var(--mono);color:var(--muted);letter-spacing:.08em;padding-top:6px}
+  h3{font:600 15px/1.3 var(--sans);margin:0 0 6px}
+  p{margin:0 0 14px}
+  .lede{color:var(--ink-2);max-width:68ch;font-size:16.5px}
+
+  /* headline */
+  .hero{padding:44px 0 10px}
+  .hero h1{font:500 clamp(30px,4.4vw,44px)/1.15 var(--serif);margin:0 0 14px;letter-spacing:-.01em;max-width:20ch}
+  .hero .sub{color:var(--ink-2);max-width:60ch;font-size:16.5px}
+  .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);margin-top:26px}
+  .kpi{padding:18px 18px 16px;border-right:1px solid var(--rule-2)}
+  .kpi:last-child{border-right:0}
+  .kpi .k{font:11.5px/1 var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);display:block;margin-bottom:9px}
+  .kpi .v{font:500 34px/1 var(--serif);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+  .kpi .n{font-size:12.5px;color:var(--muted);margin-top:6px;display:block}
+
+  /* matrix */
+  .matrix-wrap{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:34px;align-items:start}
+  table.cm{border-collapse:collapse;font:13px/1.2 var(--mono);width:100%}
+  table.cm th{font:600 11px/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:6px 4px;text-align:center;font-weight:600}
+  table.cm th.rowh{text-align:right;padding-right:8px;white-space:nowrap}
+  table.cm td{padding:0}
+  table.cm button{
+    width:100%;border:1px solid var(--paper);background:#fff;padding:11px 4px;font:inherit;cursor:pointer;
+    font-variant-numeric:tabular-nums;color:var(--ink)
+  }
+  table.cm button:hover{outline:2px solid var(--accent);outline-offset:-2px}
+  table.cm button.sel{outline:2px solid var(--ink);outline-offset:-2px}
+  table.cm tr:hover td{background:var(--paper-2)}
+  .axis-note{font-size:12.5px;color:var(--muted);margin-top:10px}
+  .readout{border:1px solid var(--rule);background:var(--paper-2);padding:16px 18px}
+  .readout .big{font:500 26px/1.2 var(--serif);margin:0 0 6px}
+  .readout p{font-size:14.5px;color:var(--ink-2);margin:0 0 10px}
+  .readout p:last-child{margin:0}
+  .switch{display:inline-flex;border:1px solid var(--rule);margin:0 0 14px}
+  .switch button{background:var(--paper-2);border:0;padding:7px 12px;font:13px var(--sans);cursor:pointer;color:var(--ink-2)}
+  .switch button[aria-pressed="true"]{background:var(--ink);color:var(--paper-2)}
+
+  /* tables */
+  table.data{width:100%;border-collapse:collapse;font-size:14.5px}
+  table.data th{font:600 11.5px/1.3 var(--sans);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);text-align:left;padding:9px 10px;border-bottom:1px solid var(--rule)}
+  table.data td{padding:9px 10px;border-bottom:1px solid var(--rule-2)}
+  td.n,th.n{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums}
+  .bar{position:relative;height:9px;background:var(--rule-2);min-width:70px}
+  .bar span{position:absolute;left:0;top:0;bottom:0;background:var(--accent-2)}
+  .scroll{overflow-x:auto}
+
+  /* chart */
+  .chartcard{border:1px solid var(--rule);background:var(--paper-2);padding:16px 14px 6px}
+  canvas{display:block;width:100%;height:300px}
+  .legend{display:flex;gap:18px;flex-wrap:wrap;font-size:13px;color:var(--ink-2);padding:8px 2px 4px}
+  .legend i{display:inline-block;width:22px;border-top:2px solid var(--accent);vertical-align:middle;margin-right:7px}
+  .legend i.dash{border-top-style:dashed;border-top-color:var(--muted)}
+
+  .cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+  .card{border:1px solid var(--rule);background:var(--paper-2);padding:18px}
+  .card .k{font:11.5px/1 var(--mono);color:var(--muted);letter-spacing:.09em;text-transform:uppercase;display:block;margin-bottom:9px}
+  .card p{font-size:14px;color:var(--ink-2);margin:0 0 9px}
+  .card p:last-child{margin:0}
+  .weak{border:1px solid var(--bad);background:#fbf0ec;padding:18px 20px;margin-top:20px}
+  .weak h3{color:var(--bad)}
+  .weak p{color:#5c2a1d;margin:0}
+  ul.tight{padding-left:20px;color:var(--ink-2);margin:0 0 14px}
+  ul.tight li{margin-bottom:7px}
+  .cols2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:34px}
+  footer{border-top:1px solid var(--rule);padding:26px 0 44px;color:var(--muted);font-size:13.5px}
+  footer p{margin:0 0 8px;max-width:80ch}
+  .mono{font-family:var(--mono)}
+
+  @media (max-width:880px){
+    .matrix-wrap{grid-template-columns:1fr;gap:22px}
+    .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .kpi:nth-child(2){border-right:0}
+    .kpi:nth-child(1),.kpi:nth-child(2){border-bottom:1px solid var(--rule-2)}
+    .cards,.cols2{grid-template-columns:1fr}
+    canvas{height:250px}
+    section{padding:36px 0}
+    h2{font-size:22px}
+    table.cm button{padding:9px 2px;font-size:12px}
+  }
+</style>
+</head>
+<body>
+
+<header class="mast">
+  <div class="wrap">
+    <div class="brand"><b>TrashNet</b><span>Waste classification · six classes</span></div>
+    <div class="mast-note">Held-out results · no live model</div>
+  </div>
+</header>
+
+<main>
+  <section class="hero first">
+    <div class="wrap">
+      <h1>A waste classifier that is right 68% of the time, and sure about the wrong 32%</h1>
+      <p class="sub">A convolutional network built from scratch sorts waste photos into cardboard, glass, metal, paper, plastic and trash. It was scored once, on 380 photos it never saw. This page shows the whole score — including the class it fails at, and the fact that its own weights are not in this repository.</p>
+      <div class="kpis" id="kpis"></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2><span class="num">01</span> Where the errors actually go</h2>
+      <p class="lede">Rows are the true class, columns are what the network said. A strong diagonal is what a working classifier looks like; the bright cells off it are the story. Pick a cell to read it out.</p>
+      <div class="matrix-wrap">
+        <div>
+          <div class="switch" role="group" aria-label="Matrix values">
+            <button id="btn-count" aria-pressed="true" type="button">Counts</button>
+            <button id="btn-pct" aria-pressed="false" type="button">Row share</button>
+          </div>
+          <div class="scroll"><table class="cm" id="cm"></table></div>
+          <p class="axis-note" id="cm-note"></p>
+        </div>
+        <div class="readout" id="readout"></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2><span class="num">02</span> Per class, the same story</h2>
+      <p class="lede">Precision is how often a predicted label is right; recall is how much of a class the model finds. Trash has the highest recall and by far the lowest precision, which is the shape of a catch-all.</p>
+      <div class="scroll">
+        <table class="data" id="perclass">
+          <thead><tr><th>Class</th><th class="n">Photos</th><th class="n">Precision</th><th class="n">Recall</th><th class="n">F1</th><th style="width:26%">F1</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="weak" id="weak"></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2><span class="num">03</span> How sure it is when it is wrong</h2>
+      <p class="lede" id="conf-lede"></p>
+      <div class="scroll">
+        <table class="data" id="conf">
+          <thead><tr><th>Confidence band</th><th class="n">Photos</th><th class="n">Right</th><th class="n">Wrong</th><th class="n">Accuracy in band</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="axis-note" id="conf-note"></p>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2><span class="num">04</span> The training run behind the number</h2>
+      <p class="lede">Thirty epochs on 1,768 training photos, with 379 held back for validation. The validation curve is not smooth, which is why the run kept its best epoch rather than its last.</p>
+      <div class="chartcard">
+        <canvas id="curve" aria-label="Training loss and validation macro F1 by epoch" role="img"></canvas>
+        <div class="legend"><span><i></i>Validation macro F1</span><span><i class="dash"></i>Training loss</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2><span class="num">05</span> What it is compared against</h2>
+      <p class="lede">A logistic regression on 32×32 pixels and colour histograms, trained on the same split. The gap between them is the value the convolutional layers add, and it is the reason the second model exists at all.</p>
+      <div class="cards" id="compare"></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2><span class="num">06</span> Method and limits</h2>
+      <div class="cols2">
+        <div>
+          <h3>How it was scored</h3>
+          <ul class="tight">
+            <li>2,527 photos from the TrashNet set, split 1,768 train / 379 validation / 380 test by a fixed seed (42).</li>
+            <li>One pass over the test split. No tuning against it, no re-runs to pick a nicer number.</li>
+            <li>Every figure on this page is read from <span class="mono">cnn_metrics.json</span>, <span class="mono">baseline_metrics.json</span> and <span class="mono">predictions.json</span> in this repository, and the build script fails if one changes.</li>
+          </ul>
+        </div>
+        <div>
+          <h3>What this cannot do</h3>
+          <ul class="tight">
+            <li>The trained weights are not in this repository, so there is no upload box here and no live prediction. Adding one would mean shipping a model that does not exist.</li>
+            <li>TrashNet is studio-lit photos of single objects on white backgrounds. A phone photo of a dirty bin is a different problem.</li>
+            <li>Six classes is a toy version of recycling. Real sorting has composites, films and contamination.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Dataset: TrashNet (Gary Thung and Mindy Yang, Stanford). Model, baseline and figures trained in this repository by <span class="mono">train_cnn.py</span> and <span class="mono">baseline_lr.py</span>.</p>
+    <p>This page is a static file. Nothing is uploaded, nothing is classified here, and no request leaves your browser.</p>
+  </div>
+</footer>
+
+<script>
+const D = {"cnn":{"classes":["cardboard","glass","metal","paper","plastic","trash"],"accuracy":0.6842105263157895,"macro_f1":0.671785984159984,"top3_accuracy":0.9342105263157895,"params":288678,"epochs":30,"test_n":380,"confusion_matrix":[[46,4,4,1,1,4],[2,49,5,4,14,2],[1,13,36,2,2,8],[2,0,4,63,8,12],[1,9,7,4,48,4],[0,0,1,1,0,18]],"per_class":{"cardboard":{"precision":0.8846153846153846,"recall":0.7666666666666667,"f1-score":0.8214285714285714,"support":60.0},"glass":{"precision":0.6533333333333333,"recall":0.6447368421052632,"f1-score":0.6490066225165563,"support":76.0},"metal":{"precision":0.631578947368421,"recall":0.5806451612903226,"f1-score":0.6050420168067226,"support":62.0},"paper":{"precision":0.84,"recall":0.7078651685393258,"f1-score":0.7682926829268293,"support":89.0},"plastic":{"precision":0.6575342465753424,"recall":0.6575342465753424,"f1-score":0.6575342465753424,"support":73.0},"trash":{"precision":0.375,"recall":0.9,"f1-score":0.5294117647058824,"support":20.0},"accuracy":0.6842105263157895,"macro avg":{"precision":0.6736769853154135,"recall":0.7095746808628202,"f1-score":0.671785984159984,"support":380.0},"weighted avg":{"precision":0.7161793451239433,"recall":0.6842105263157895,"f1-score":0.69233975450946,"support":380.0}}},"base":{"accuracy":0.4789473684210526,"macro_f1":0.45524105740193566,"n_features":3120,"per_class":{"cardboard":{"precision":0.5576923076923077,"recall":0.48333333333333334,"f1-score":0.5178571428571429,"support":60.0},"glass":{"precision":0.43548387096774194,"recall":0.35526315789473684,"f1-score":0.391304347826087,"support":76.0},"metal":{"precision":0.39215686274509803,"recall":0.3225806451612903,"f1-score":0.35398230088495575,"support":62.0},"paper":{"precision":0.5955056179775281,"recall":0.5955056179775281,"f1-score":0.5955056179775281,"support":89.0},"plastic":{"precision":0.44554455445544555,"recall":0.6164383561643836,"f1-score":0.5172413793103449,"support":73.0},"trash":{"precision":0.32,"recall":0.4,"f1-score":0.35555555555555557,"support":20.0},"accuracy":0.4789473684210526,"macro avg":{"precision":0.45773053563968685,"recall":0.46218685175521207,"f1-score":0.45524105740193566,"support":380.0},"weighted avg":{"precision":0.4810441858435012,"recall":0.4789473684210526,"f1-score":0.4753347196364335,"support":380.0}}},"preds":{"classes":["cardboard","glass","metal","paper","plastic","trash"],"items":[{"i":0,"true":"metal","pred":"glass","conf":0.37957122921943665,"top3":["glass","metal","trash"]},{"i":1,"true":"plastic","pred":"plastic","conf":0.9807004928588867,"top3":["plastic","glass","cardboard"]},{"i":2,"true":"cardboard","pred":"metal","conf":0.3760320842266083,"top3":["metal","cardboard","trash"]},{"i":3,"true":"glass","pred":"plastic","conf":0.2768317461013794,"top3":["plastic","paper","trash"]},{"i":4,"true":"glass","pred":"cardboard","conf":0.412818044424057,"top3":["cardboard","glass","plastic"]},{"i":5,"true":"plastic","pred":"plastic","conf":0.9840424656867981,"top3":["plastic","glass","cardboard"]},{"i":6,"true":"metal","pred":"metal","conf":0.5939130783081055,"top3":["metal","glass","plastic"]},{"i":7,"true":"plastic","pred":"plastic","conf":0.9876225590705872,"top3":["plastic","metal","glass"]},{"i":8,"true":"paper","pred":"paper","conf":0.36161839962005615,"top3":["paper","glass","metal"]},{"i":9,"true":"paper","pred":"paper","conf":0.6398358941078186,"top3":["paper","metal","trash"]},{"i":10,"true":"trash","pred":"trash","conf":0.8223738670349121,"top3":["trash","metal","plastic"]},{"i":11,"true":"glass","pred":"glass","conf":0.5303913354873657,"top3":["glass","trash","metal"]},{"i":12,"true":"paper","pred":"paper","conf":0.945381760597229,"top3":["paper","plastic","cardboard"]},{"i":13,"true":"cardboard","pred":"cardboard","conf":0.9909552931785583,"top3":["cardboard","plastic","metal"]},{"i":14,"true":"metal","pred":"metal","conf":0.9353052973747253,"top3":["metal","glass","plastic"]},{"i":15,"true":"plastic","pred":"plastic","conf":0.681303858757019,"top3":["plastic","glass","metal"]},{"i":16,"true":"cardboard","pred":"cardboard","conf":0.9672428369522095,"top3":["cardboard","plastic","glass"]},{"i":17,"true":"paper","pred":"paper","conf":0.3220330476760864,"top3":["paper","metal","plastic"]},{"i":18,"true":"metal","pred":"trash","conf":0.394872784614563,"top3":["trash","metal","plastic"]},{"i":19,"true":"plastic","pred":"plastic","conf":0.9302833676338196,"top3":["plastic","trash","metal"]},{"i":20,"true":"paper","pred":"paper","conf":0.8269941806793213,"top3":["paper","metal","cardboard"]},{"i":21,"true":"paper","pred":"plastic","conf":0.9841383099555969,"top3":["plastic","cardboard","metal"]},{"i":22,"true":"paper","pred":"trash","conf":0.34373679757118225,"top3":["trash","metal","plastic"]},{"i":23,"true":"plastic","pred":"metal","conf":0.6533061861991882,"top3":["metal","glass","plastic"]},{"i":24,"true":"cardboard","pred":"cardboard","conf":0.9810219407081604,"top3":["cardboard","trash","plastic"]},{"i":25,"true":"glass","pred":"glass","conf":0.6796674728393555,"top3":["glass","trash","plastic"]},{"i":26,"true":"metal","pred":"metal","conf":0.401959627866745,"top3":["metal","plastic","trash"]},{"i":27,"true":"paper","pred":"plastic","conf":0.35720667243003845,"top3":["plastic","paper","metal"]},{"i":28,"true":"cardboard","pred":"cardboard","conf":0.9626898765563965,"top3":["cardboard","plastic","glass"]},{"i":29,"true":"paper","pred":"plastic","conf":0.7407464981079102,"top3":["plastic","glass","trash"]},{"i":30,"true":"metal","pred":"metal","conf":0.9831501841545105,"top3":["metal","paper","trash"]},{"i":31,"true":"metal","pred":"glass","conf":0.9560331702232361,"top3":["glass","plastic","metal"]},{"i":32,"true":"metal","pred":"trash","conf":0.36340779066085815,"top3":["trash","metal","paper"]},{"i":33,"true":"plastic","pred":"paper","conf":0.940065324306488,"top3":["paper","plastic","cardboard"]},{"i":34,"true":"trash","pred":"trash","conf":0.28129658102989197,"top3":["trash","glass","plastic"]},{"i":35,"true":"glass","pred":"glass","conf":0.38903895020484924,"top3":["glass","trash","paper"]},{"i":36,"true":"cardboard","pred":"cardboard","conf":0.9726030826568604,"top3":["cardboard","glass","plastic"]},{"i":37,"true":"paper","pred":"paper","conf":0.98639315366745,"top3":["paper","cardboard","metal"]},{"i":38,"true":"metal","pred":"metal","conf":0.34309476613998413,"top3":["metal","paper","trash"]},{"i":39,"true":"cardboard","pred":"cardboard","conf":0.9327676296234131,"top3":["cardboard","plastic","trash"]},{"i":40,"true":"metal","pred":"metal","conf":0.5611817240715027,"top3":["metal","plastic","glass"]},{"i":41,"true":"metal","pred":"trash","conf":0.5408615469932556,"top3":["trash","cardboard","metal"]},{"i":42,"true":"trash","pred":"trash","conf":0.41130322217941284,"top3":["trash","metal","paper"]},{"i":43,"true":"paper","pred":"paper","conf":0.9757315516471863,"top3":["paper","cardboard","plastic"]},{"i":44,"true":"paper","pred":"paper","conf":0.9103241562843323,"top3":["paper","plastic","cardboard"]},{"i":45,"true":"glass","pred":"metal","conf":0.7562170028686523,"top3":["metal","plastic","glass"]},{"i":46,"true":"glass","pred":"plastic","conf":0.5850669741630554,"top3":["plastic","glass","metal"]},{"i":47,"true":"metal","pred":"metal","conf":0.9004103541374207,"top3":["metal","plastic","glass"]},{"i":48,"true":"paper","pred":"paper","conf":0.9141805768013,"top3":["paper","cardboard","metal"]},{"i":49,"true":"paper","pred":"plastic","conf":0.3989064395427704,"top3":["plastic","paper","metal"]},{"i":50,"true":"cardboard","pred":"metal","conf":0.5830038189888,"top3":["metal","glass","cardboard"]},{"i":51,"true":"metal","pred":"glass","conf":0.5734529495239258,"top3":["glass","trash","metal"]},{"i":52,"true":"paper","pred":"paper","conf":0.3413783311843872,"top3":["paper","trash","glass"]},{"i":53,"true":"metal","pred":"metal","conf":0.9665542244911194,"top3":["metal","paper","trash"]},{"i":54,"true":"paper","pred":"paper","conf":0.9109225273132324,"top3":["paper","plastic","metal"]},{"i":55,"true":"metal","pred":"metal","conf":0.9168207049369812,"top3":["metal","paper","plastic"]},{"i":56,"true":"paper","pred":"paper","conf":0.6610316634178162,"top3":["paper","trash","metal"]},{"i":57,"true":"paper","pred":"paper","conf":0.8685162663459778,"top3":["paper","cardboard","plastic"]},{"i":58,"true":"metal","pred":"trash","conf":0.3769467771053314,"top3":["trash","metal","plastic"]},{"i":59,"true":"paper","pred":"paper","conf":0.9651390314102173,"top3":["paper","metal","trash"]},{"i":60,"true":"metal","pred":"metal","conf":0.3544479012489319,"top3":["metal","glass","trash"]},{"i":61,"true":"metal","pred":"metal","conf":0.9853472709655762,"top3":["metal","trash","plastic"]},{"i":62,"true":"paper","pred":"paper","conf":0.9525766372680664,"top3":["paper","metal","cardboard"]},{"i":63,"true":"plastic","pred":"glass","conf":0.4663887619972229,"top3":["glass","plastic","metal"]},{"i":64,"true":"cardboard","pred":"cardboard","conf":0.9042800068855286,"top3":["cardboard","plastic","trash"]},{"i":65,"true":"paper","pred":"paper","conf":0.9851548075675964,"top3":["paper","cardboard","plastic"]},{"i":66,"true":"cardboard","pred":"cardboard","conf":0.951298177242279,"top3":["cardboard","plastic","trash"]},{"i":67,"true":"cardboard","pred":"cardboard","conf":0.7711619138717651,"top3":["cardboard","plastic","metal"]},{"i":68,"true":"cardboard","pred":"cardboard","conf":0.6288145184516907,"top3":["cardboard","glass","metal"]},{"i":69,"true":"paper","pred":"paper","conf":0.3545360267162323,"top3":["paper","plastic","metal"]},{"i":70,"true":"paper","pred":"cardboard","conf":0.7814993858337402,"top3":["cardboard","paper","metal"]},{"i":71,"true":"plastic","pred":"plastic","conf":0.3881552517414093,"top3":["plastic","glass","metal"]},{"i":72,"true":"glass","pred":"trash","conf":0.3714834749698639,"top3":["trash","glass","metal"]},{"i":73,"true":"glass","pred":"glass","conf":0.9255535006523132,"top3":["glass","trash","plastic"]},{"i":74,"true":"plastic","pred":"trash","conf":0.3810754716396332,"top3":["trash","paper","glass"]},{"i":75,"true":"trash","pred":"trash","conf":0.7998261451721191,"top3":["trash","glass","plastic"]},{"i":76,"true":"plastic","pred":"plastic","conf":0.5095939636230469,"top3":["plastic","trash","paper"]},{"i":77,"true":"paper","pred":"paper","conf":0.9788098335266113,"top3":["paper","cardboard","plastic"]},{"i":78,"true":"cardboard","pred":"cardboard","conf":0.8633998036384583,"top3":["cardboard","plastic","glass"]},{"i":79,"true":"paper","pred":"paper","conf":0.8325611352920532,"top3":["paper","metal","plastic"]},{"i":80,"true":"plastic","pred":"plastic","conf":0.31062114238739014,"top3":["plastic","trash","glass"]},{"i":81,"true":"glass","pred":"plastic","conf":0.6716784238815308,"top3":["plastic","paper","trash"]},{"i":82,"true":"trash","pred":"trash","conf":0.9687542915344238,"top3":["trash","plastic","glass"]},{"i":83,"true":"paper","pred":"paper","conf":0.9183914065361023,"top3":["paper","plastic","cardboard"]},{"i":84,"true":"glass","pred":"glass","conf":0.6462900638580322,"top3":["glass","trash","metal"]},{"i":85,"true":"cardboard","pred":"glass","conf":0.41243797540664673,"top3":["glass","metal","plastic"]},{"i":86,"true":"plastic","pred":"plastic","conf":0.5562646389007568,"top3":["plastic","paper","glass"]},{"i":87,"true":"glass","pred":"plastic","conf":0.9195080995559692,"top3":["plastic","glass","metal"]},{"i":88,"true":"cardboard","pred":"cardboard","conf":0.9708977341651917,"top3":["cardboard","metal","glass"]},{"i":89,"true":"cardboard","pred":"paper","conf":0.8011519312858582,"top3":["paper","cardboard","metal"]},{"i":90,"true":"plastic","pred":"plastic","conf":0.5281062722206116,"top3":["plastic","paper","metal"]},{"i":91,"true":"paper","pred":"paper","conf":0.9613216519355774,"top3":["paper","plastic","cardboard"]},{"i":92,"true":"glass","pred":"glass","conf":0.5687885284423828,"top3":["glass","paper","metal"]},{"i":93,"true":"metal","pred":"metal","conf":0.5797349810600281,"top3":["metal","cardboard","glass"]},{"i":94,"true":"glass","pred":"glass","conf":0.8652787804603577,"top3":["glass","trash","metal"]},{"i":95,"true":"cardboard","pred":"cardboard","conf":0.4374774694442749,"top3":["cardboard","paper","metal"]},{"i":96,"true":"paper","pred":"paper","conf":0.9346402287483215,"top3":["paper","plastic","cardboard"]},{"i":97,"true":"glass","pred":"glass","conf":0.4256381690502167,"top3":["glass","cardboard","trash"]},{"i":98,"true":"plastic","pred":"trash","conf":0.4110684096813202,"top3":["trash","metal","glass"]},{"i":99,"true":"glass","pred":"plastic","conf":0.2994650900363922,"top3":["plastic","glass","trash"]},{"i":100,"true":"glass","pred":"glass","conf":0.9217970967292786,"top3":["glass","metal","plastic"]},{"i":101,"true":"plastic","pred":"glass","conf":0.6672585010528564,"top3":["glass","plastic","metal"]},{"i":102,"true":"plastic","pred":"plastic","conf":0.5690106153488159,"top3":["plastic","paper","glass"]},{"i":103,"true":"glass","pred":"glass","conf":0.905820906162262,"top3":["glass","metal","plastic"]},{"i":104,"true":"metal","pred":"metal","conf":0.5023272037506104,"top3":["metal","glass","plastic"]},{"i":105,"true":"plastic","pred":"plastic","conf":0.9923547506332397,"top3":["plastic","glass","cardboard"]},{"i":106,"true":"cardboard","pred":"glass","conf":0.36771437525749207,"top3":["glass","cardboard","plastic"]},{"i":107,"true":"glass","pred":"glass","conf":0.4937841296195984,"top3":["glass","trash","metal"]},{"i":108,"true":"paper","pred":"paper","conf":0.9788835048675537,"top3":["paper","plastic","cardboard"]},{"i":109,"true":"glass","pred":"metal","conf":0.40028780698776245,"top3":["metal","glass","plastic"]},{"i":110,"true":"paper","pred":"paper","conf":0.45106276869773865,"top3":["paper","metal","trash"]},{"i":111,"true":"glass","pred":"plastic","conf":0.5030605792999268,"top3":["plastic","glass","paper"]},{"i":112,"true":"glass","pred":"glass","conf":0.6728087067604065,"top3":["glass","metal","plastic"]},{"i":113,"true":"metal","pred":"glass","conf":0.5084882378578186,"top3":["glass","metal","plastic"]},{"i":114,"true":"paper","pred":"paper","conf":0.9211373329162598,"top3":["paper","plastic","cardboard"]},{"i":115,"true":"metal","pred":"metal","conf":0.8365676999092102,"top3":["metal","plastic","glass"]},{"i":116,"true":"plastic","pred":"metal","conf":0.3558683693408966,"top3":["metal","plastic","paper"]},{"i":117,"true":"plastic","pred":"glass","conf":0.9592269062995911,"top3":["glass","trash","plastic"]},{"i":118,"true":"glass","pred":"glass","conf":0.5608968138694763,"top3":["glass","trash","plastic"]},{"i":119,"true":"paper","pred":"trash","conf":0.37259095907211304,"top3":["trash","metal","glass"]},{"i":120,"true":"paper","pred":"metal","conf":0.6325557231903076,"top3":["metal","paper","trash"]},{"i":121,"true":"plastic","pred":"plastic","conf":0.9236224889755249,"top3":["plastic","metal","glass"]},{"i":122,"true":"glass","pred":"plastic","conf":0.7943512201309204,"top3":["plastic","glass","metal"]},{"i":123,"true":"paper","pred":"paper","conf":0.9255127906799316,"top3":["paper","plastic","glass"]},{"i":124,"true":"cardboard","pred":"cardboard","conf":0.9901683330535889,"top3":["cardboard","plastic","metal"]},{"i":125,"true":"plastic","pred":"plastic","conf":0.7515307068824768,"top3":["plastic","glass","metal"]},{"i":126,"true":"plastic","pred":"plastic","conf":0.9567713737487793,"top3":["plastic","metal","glass"]},{"i":127,"true":"metal","pred":"glass","conf":0.6285640001296997,"top3":["glass","metal","plastic"]},{"i":128,"true":"paper","pred":"paper","conf":0.988370418548584,"top3":["paper","metal","plastic"]},{"i":129,"true":"glass","pred":"glass","conf":0.6875200867652893,"top3":["glass","metal","plastic"]},{"i":130,"true":"paper","pred":"paper","conf":0.9154089689254761,"top3":["paper","cardboard","metal"]},{"i":131,"true":"trash","pred":"trash","conf":0.9512481093406677,"top3":["trash","plastic","glass"]},{"i":132,"true":"cardboard","pred":"cardboard","conf":0.920169472694397,"top3":["cardboard","trash","plastic"]},{"i":133,"true":"metal","pred":"metal","conf":0.3344740569591522,"top3":["metal","plastic","trash"]},{"i":134,"true":"plastic","pred":"glass","conf":0.7948854565620422,"top3":["glass","metal","plastic"]},{"i":135,"true":"plastic","pred":"plastic","conf":0.3445325493812561,"top3":["plastic","paper","glass"]},{"i":136,"true":"trash","pred":"trash","conf":0.4185863733291626,"top3":["trash","paper","plastic"]},{"i":137,"true":"glass","pred":"glass","conf":0.6707236766815186,"top3":["glass","plastic","metal"]},{"i":138,"true":"paper","pred":"paper","conf":0.9614247679710388,"top3":["paper","plastic","cardboard"]},{"i":139,"true":"plastic","pred":"plastic","conf":0.9498607516288757,"top3":["plastic","glass","cardboard"]},{"i":140,"true":"plastic","pred":"plastic","conf":0.9886009097099304,"top3":["plastic","glass","metal"]},{"i":141,"true":"glass","pred":"glass","conf":0.9248539209365845,"top3":["glass","cardboard","plastic"]},{"i":142,"true":"plastic","pred":"plastic","conf":0.6784863471984863,"top3":["plastic","glass","metal"]},{"i":143,"true":"paper","pred":"paper","conf":0.9769096374511719,"top3":["paper","plastic","cardboard"]},{"i":144,"true":"plastic","pred":"trash","conf":0.5121194124221802,"top3":["trash","plastic","metal"]},{"i":145,"true":"cardboard","pred":"cardboard","conf":0.9508876204490662,"top3":["cardboard","glass","plastic"]},{"i":146,"true":"cardboard","pred":"cardboard","conf":0.9635006785392761,"top3":["cardboard","metal","paper"]},{"i":147,"true":"glass","pred":"glass","conf":0.7874783873558044,"top3":["glass","metal","plastic"]},{"i":148,"true":"trash","pred":"trash","conf":0.6794074177742004,"top3":["trash","metal","plastic"]},{"i":149,"true":"paper","pred":"trash","conf":0.4145125448703766,"top3":["trash","paper","glass"]},{"i":150,"true":"trash","pred":"trash","conf":0.9129891991615295,"top3":["trash","metal","plastic"]},{"i":151,"true":"paper","pred":"paper","conf":0.282291978597641,"top3":["paper","metal","trash"]},{"i":152,"true":"cardboard","pred":"cardboard","conf":0.9874892830848694,"top3":["cardboard","plastic","glass"]},{"i":153,"true":"plastic","pred":"plastic","conf":0.2746278941631317,"top3":["plastic","glass","paper"]},{"i":154,"true":"metal","pred":"metal","conf":0.49162134528160095,"top3":["metal","glass","plastic"]},{"i":155,"true":"paper","pred":"paper","conf":0.9397030472755432,"top3":["paper","metal","cardboard"]},{"i":156,"true":"paper","pred":"paper","conf":0.5875436663627625,"top3":["paper","plastic","glass"]},{"i":157,"true":"plastic","pred":"glass","conf":0.8249043226242065,"top3":["glass","plastic","trash"]},{"i":158,"true":"paper","pred":"plastic","conf":0.723156750202179,"top3":["plastic","paper","glass"]},{"i":159,"true":"cardboard","pred":"trash","conf":0.6262929439544678,"top3":["trash","glass","plastic"]},{"i":160,"true":"paper","pred":"paper","conf":0.5448259711265564,"top3":["paper","cardboard","metal"]},{"i":161,"true":"paper","pred":"paper","conf":0.5928290486335754,"top3":["paper","trash","plastic"]},{"i":162,"true":"paper","pred":"trash","conf":0.42344358563423157,"top3":["trash","paper","metal"]},{"i":163,"true":"glass","pred":"glass","conf":0.6964006423950195,"top3":["glass","trash","plastic"]},{"i":164,"true":"paper","pred":"paper","conf":0.9609988331794739,"top3":["paper","cardboard","metal"]},{"i":165,"true":"paper","pred":"paper","conf":0.944180428981781,"top3":["paper","cardboard","plastic"]},{"i":166,"true":"glass","pred":"glass","conf":0.5222307443618774,"top3":["glass","plastic","metal"]},{"i":167,"true":"cardboard","pred":"cardboard","conf":0.9021689891815186,"top3":["cardboard","glass","plastic"]},{"i":168,"true":"paper","pred":"paper","conf":0.8902059197425842,"top3":["paper","plastic","metal"]},{"i":169,"true":"paper","pred":"paper","conf":0.9800542593002319,"top3":["paper","cardboard","metal"]},{"i":170,"true":"metal","pred":"metal","conf":0.9967520236968994,"top3":["metal","trash","paper"]},{"i":171,"true":"metal","pred":"trash","conf":0.32999366521835327,"top3":["trash","glass","plastic"]},{"i":172,"true":"paper","pred":"cardboard","conf":0.7044841647148132,"top3":["cardboard","paper","metal"]},{"i":173,"true":"cardboard","pred":"plastic","conf":0.4594065248966217,"top3":["plastic","metal","glass"]},{"i":174,"true":"paper","pred":"trash","conf":0.3422582447528839,"top3":["trash","plastic","paper"]},{"i":175,"true":"metal","pred":"cardboard","conf":0.2534887194633484,"top3":["cardboard","metal","paper"]},{"i":176,"true":"glass","pred":"glass","conf":0.4369872510433197,"top3":["glass","plastic","metal"]},{"i":177,"true":"cardboard","pred":"cardboard","conf":0.8307216167449951,"top3":["cardboard","plastic","glass"]},{"i":178,"true":"cardboard","pred":"cardboard","conf":0.8585050106048584,"top3":["cardboard","glass","plastic"]},{"i":179,"true":"cardboard","pred":"cardboard","conf":0.9542642831802368,"top3":["cardboard","plastic","glass"]},{"i":180,"true":"paper","pred":"metal","conf":0.448510080575943,"top3":["metal","paper","trash"]},{"i":181,"true":"trash","pred":"trash","conf":0.5102108716964722,"top3":["trash","paper","plastic"]},{"i":182,"true":"plastic","pred":"plastic","conf":0.9171609282493591,"top3":["plastic","glass","metal"]},{"i":183,"true":"paper","pred":"paper","conf":0.9783202409744263,"top3":["paper","plastic","cardboard"]},{"i":184,"true":"glass","pred":"glass","conf":0.8316298723220825,"top3":["glass","trash","metal"]},{"i":185,"true":"glass","pred":"glass","conf":0.26785579323768616,"top3":["glass","plastic","paper"]},{"i":186,"true":"metal","pred":"metal","conf":0.8612911701202393,"top3":["metal","plastic","glass"]},{"i":187,"true":"paper","pred":"paper","conf":0.7883955240249634,"top3":["paper","plastic","cardboard"]},{"i":188,"true":"plastic","pred":"paper","conf":0.6693816781044006,"top3":["paper","plastic","cardboard"]},{"i":189,"true":"cardboard","pred":"cardboard","conf":0.9882768988609314,"top3":["cardboard","plastic","trash"]},{"i":190,"true":"paper","pred":"trash","conf":0.5374318957328796,"top3":["trash","glass","paper"]},{"i":191,"true":"cardboard","pred":"cardboard","conf":0.983765184879303,"top3":["cardboard","plastic","glass"]},{"i":192,"true":"glass","pred":"glass","conf":0.6413732767105103,"top3":["glass","trash","plastic"]},{"i":193,"true":"cardboard","pred":"cardboard","conf":0.9905610680580139,"top3":["cardboard","glass","plastic"]},{"i":194,"true":"paper","pred":"paper","conf":0.9955884218215942,"top3":["paper","cardboard","plastic"]},{"i":195,"true":"paper","pred":"paper","conf":0.990969717502594,"top3":["paper","cardboard","plastic"]},{"i":196,"true":"metal","pred":"paper","conf":0.7501744031906128,"top3":["paper","plastic","glass"]},{"i":197,"true":"glass","pred":"glass","conf":0.948919415473938,"top3":["glass","trash","plastic"]},{"i":198,"true":"plastic","pred":"glass","conf":0.6689292192459106,"top3":["glass","plastic","metal"]},{"i":199,"true":"paper","pred":"plastic","conf":0.9433796405792236,"top3":["plastic","paper","glass"]},{"i":200,"true":"glass","pred":"glass","conf":0.7474709749221802,"top3":["glass","plastic","cardboard"]},{"i":201,"true":"glass","pred":"glass","conf":0.760857880115509,"top3":["glass","trash","plastic"]},{"i":202,"true":"paper","pred":"paper","conf":0.5362626314163208,"top3":["paper","plastic","cardboard"]},{"i":203,"true":"metal","pred":"metal","conf":0.6510489583015442,"top3":["metal","paper","cardboard"]},{"i":204,"true":"plastic","pred":"metal","conf":0.5447977781295776,"top3":["metal","plastic","glass"]},{"i":205,"true":"cardboard","pred":"cardboard","conf":0.9931008815765381,"top3":["cardboard","plastic","glass"]},{"i":206,"true":"cardboard","pred":"cardboard","conf":0.9433070421218872,"top3":["cardboard","plastic","glass"]},{"i":207,"true":"paper","pred":"plastic","conf":0.5364247560501099,"top3":["plastic","paper","cardboard"]},{"i":208,"true":"glass","pred":"plastic","conf":0.4349563717842102,"top3":["plastic","paper","metal"]},{"i":209,"true":"trash","pred":"trash","conf":0.7539602518081665,"top3":["trash","metal","plastic"]},{"i":210,"true":"plastic","pred":"plastic","conf":0.5321301221847534,"top3":["plastic","trash","paper"]},{"i":211,"true":"cardboard","pred":"cardboard","conf":0.9784187078475952,"top3":["cardboard","trash","paper"]},{"i":212,"true":"cardboard","pred":"glass","conf":0.5424058437347412,"top3":["glass","metal","plastic"]},{"i":213,"true":"cardboard","pred":"cardboard","conf":0.6488643884658813,"top3":["cardboard","trash","metal"]},{"i":214,"true":"paper","pred":"plastic","conf":0.8444751501083374,"top3":["plastic","paper","cardboard"]},{"i":215,"true":"glass","pred":"glass","conf":0.729221522808075,"top3":["glass","metal","plastic"]},{"i":216,"true":"trash","pred":"trash","conf":0.745806097984314,"top3":["trash","metal","cardboard"]},{"i":217,"true":"paper","pred":"trash","conf":0.5064067244529724,"top3":["trash","glass","paper"]},{"i":218,"true":"plastic","pred":"metal","conf":0.6754367351531982,"top3":["metal","glass","plastic"]},{"i":219,"true":"paper","pred":"paper","conf":0.6912490129470825,"top3":["paper","plastic","cardboard"]},{"i":220,"true":"cardboard","pred":"metal","conf":0.6851514577865601,"top3":["metal","plastic","glass"]},{"i":221,"true":"plastic","pred":"plastic","conf":0.9562587738037109,"top3":["plastic","metal","glass"]},{"i":222,"true":"plastic","pred":"plastic","conf":0.8324893712997437,"top3":["plastic","glass","cardboard"]},{"i":223,"true":"trash","pred":"trash","conf":0.8418818712234497,"top3":["trash","paper","plastic"]},{"i":224,"true":"glass","pred":"glass","conf":0.9853320717811584,"top3":["glass","trash","plastic"]},{"i":225,"true":"cardboard","pred":"cardboard","conf":0.6598495841026306,"top3":["cardboard","glass","trash"]},{"i":226,"true":"glass","pred":"glass","conf":0.3925580680370331,"top3":["glass","plastic","metal"]},{"i":227,"true":"glass","pred":"glass","conf":0.8110975027084351,"top3":["glass","metal","plastic"]},{"i":228,"true":"glass","pred":"paper","conf":0.3441522419452667,"top3":["paper","plastic","metal"]},{"i":229,"true":"metal","pred":"metal","conf":0.9911302328109741,"top3":["metal","glass","plastic"]},{"i":230,"true":"cardboard","pred":"trash","conf":0.3991793394088745,"top3":["trash","metal","cardboard"]},{"i":231,"true":"paper","pred":"paper","conf":0.8397085666656494,"top3":["paper","trash","metal"]},{"i":232,"true":"plastic","pred":"metal","conf":0.5249819159507751,"top3":["metal","glass","plastic"]},{"i":233,"true":"plastic","pred":"plastic","conf":0.9457241296768188,"top3":["plastic","glass","metal"]},{"i":234,"true":"plastic","pred":"plastic","conf":0.43098148703575134,"top3":["plastic","metal","trash"]},{"i":235,"true":"cardboard","pred":"cardboard","conf":0.9488134980201721,"top3":["cardboard","metal","glass"]},{"i":236,"true":"cardboard","pred":"cardboard","conf":0.8597126007080078,"top3":["cardboard","glass","plastic"]},{"i":237,"true":"cardboard","pred":"glass","conf":0.5436729192733765,"top3":["glass","cardboard","metal"]},{"i":238,"true":"metal","pred":"glass","conf":0.6945494413375854,"top3":["glass","metal","plastic"]},{"i":239,"true":"glass","pred":"glass","conf":0.6541531085968018,"top3":["glass","plastic","metal"]},{"i":240,"true":"plastic","pred":"plastic","conf":0.5795618891716003,"top3":["plastic","paper","trash"]},{"i":241,"true":"metal","pred":"metal","conf":0.399509072303772,"top3":["metal","glass","trash"]},{"i":242,"true":"glass","pred":"glass","conf":0.7192772030830383,"top3":["glass","metal","plastic"]},{"i":243,"true":"paper","pred":"trash","conf":0.6272255778312683,"top3":["trash","plastic","paper"]},{"i":244,"true":"cardboard","pred":"cardboard","conf":0.9948328733444214,"top3":["cardboard","paper","trash"]},{"i":245,"true":"plastic","pred":"glass","conf":0.4938603341579437,"top3":["glass","cardboard","plastic"]},{"i":246,"true":"metal","pred":"glass","conf":0.41643720865249634,"top3":["glass","metal","plastic"]},{"i":247,"true":"cardboard","pred":"cardboard","conf":0.964414119720459,"top3":["cardboard","trash","plastic"]},{"i":248,"true":"glass","pred":"plastic","conf":0.6622726321220398,"top3":["plastic","glass","metal"]},{"i":249,"true":"cardboard","pred":"cardboard","conf":0.9843748211860657,"top3":["cardboard","trash","plastic"]},{"i":250,"true":"glass","pred":"plastic","conf":0.9023704528808594,"top3":["plastic","glass","metal"]},{"i":251,"true":"metal","pred":"trash","conf":0.7008001804351807,"top3":["trash","metal","glass"]},{"i":252,"true":"trash","pred":"trash","conf":0.4241723120212555,"top3":["trash","glass","metal"]},{"i":253,"true":"cardboard","pred":"cardboard","conf":0.9822140336036682,"top3":["cardboard","plastic","trash"]},{"i":254,"true":"paper","pred":"trash","conf":0.3735063970088959,"top3":["trash","metal","paper"]},{"i":255,"true":"glass","pred":"trash","conf":0.34463733434677124,"top3":["trash","plastic","paper"]},{"i":256,"true":"glass","pred":"paper","conf":0.3725892901420593,"top3":["paper","glass","plastic"]},{"i":257,"true":"metal","pred":"metal","conf":0.874342143535614,"top3":["metal","glass","plastic"]},{"i":258,"true":"glass","pred":"paper","conf":0.2943435609340668,"top3":["paper","trash","cardboard"]},{"i":259,"true":"metal","pred":"metal","conf":0.5020065903663635,"top3":["metal","paper","cardboard"]},{"i":260,"true":"plastic","pred":"plastic","conf":0.9804132580757141,"top3":["plastic","paper","glass"]},{"i":261,"true":"cardboard","pred":"cardboard","conf":0.3746154308319092,"top3":["cardboard","glass","plastic"]},{"i":262,"true":"paper","pred":"paper","conf":0.8413801193237305,"top3":["paper","cardboard","metal"]},{"i":263,"true":"plastic","pred":"plastic","conf":0.980344295501709,"top3":["plastic","glass","metal"]},{"i":264,"true":"metal","pred":"trash","conf":0.539291501045227,"top3":["trash","glass","metal"]},{"i":265,"true":"glass","pred":"glass","conf":0.8795492053031921,"top3":["glass","plastic","trash"]},{"i":266,"true":"trash","pred":"paper","conf":0.5010838508605957,"top3":["paper","trash","glass"]},{"i":267,"true":"glass","pred":"plastic","conf":0.6630207300186157,"top3":["plastic","glass","metal"]},{"i":268,"true":"glass","pred":"glass","conf":0.7258607149124146,"top3":["glass","plastic","cardboard"]},{"i":269,"true":"plastic","pred":"plastic","conf":0.9251859188079834,"top3":["plastic","glass","metal"]},{"i":270,"true":"trash","pred":"metal","conf":0.36737558245658875,"top3":["metal","trash","paper"]},{"i":271,"true":"glass","pred":"metal","conf":0.6643407344818115,"top3":["metal","glass","plastic"]},{"i":272,"true":"trash","pred":"trash","conf":0.8740727305412292,"top3":["trash","glass","plastic"]},{"i":273,"true":"glass","pred":"cardboard","conf":0.3094866871833801,"top3":["cardboard","plastic","glass"]},{"i":274,"true":"paper","pred":"trash","conf":0.3179760277271271,"top3":["trash","glass","paper"]},{"i":275,"true":"paper","pred":"paper","conf":0.7303351759910583,"top3":["paper","metal","cardboard"]},{"i":276,"true":"paper","pred":"paper","conf":0.7540324330329895,"top3":["paper","cardboard","metal"]},{"i":277,"true":"cardboard","pred":"cardboard","conf":0.9886288642883301,"top3":["cardboard","plastic","trash"]},{"i":278,"true":"paper","pred":"paper","conf":0.8995601534843445,"top3":["paper","cardboard","metal"]},{"i":279,"true":"paper","pred":"paper","conf":0.9248908162117004,"top3":["paper","cardboard","metal"]},{"i":280,"true":"cardboard","pred":"cardboard","conf":0.9481058120727539,"top3":["cardboard","trash","plastic"]},{"i":281,"true":"metal","pred":"glass","conf":0.7292184233665466,"top3":["glass","metal","plastic"]},{"i":282,"true":"plastic","pred":"trash","conf":0.40934842824935913,"top3":["trash","metal","plastic"]},{"i":283,"true":"glass","pred":"glass","conf":0.8812313079833984,"top3":["glass","metal","plastic"]},{"i":284,"true":"metal","pred":"metal","conf":0.49458047747612,"top3":["metal","glass","plastic"]},{"i":285,"true":"paper","pred":"paper","conf":0.5913960933685303,"top3":["paper","plastic","trash"]},{"i":286,"true":"glass","pred":"glass","conf":0.6914868950843811,"top3":["glass","plastic","metal"]},{"i":287,"true":"plastic","pred":"plastic","conf":0.47547006607055664,"top3":["plastic","paper","glass"]},{"i":288,"true":"paper","pred":"metal","conf":0.5689024925231934,"top3":["metal","paper","trash"]},{"i":289,"true":"glass","pred":"glass","conf":0.9046538472175598,"top3":["glass","metal","plastic"]},{"i":290,"true":"metal","pred":"plastic","conf":0.5434408783912659,"top3":["plastic","paper","trash"]},{"i":291,"true":"paper","pred":"paper","conf":0.5211289525032043,"top3":["paper","metal","trash"]},{"i":292,"true":"glass","pred":"glass","conf":0.8299378156661987,"top3":["glass","metal","plastic"]},{"i":293,"true":"glass","pred":"glass","conf":0.9353573322296143,"top3":["glass","metal","plastic"]},{"i":294,"true":"metal","pred":"metal","conf":0.4020920991897583,"top3":["metal","trash","paper"]},{"i":295,"true":"metal","pred":"metal","conf":0.8953166007995605,"top3":["metal","cardboard","plastic"]},{"i":296,"true":"glass","pred":"glass","conf":0.8697622418403625,"top3":["glass","metal","trash"]},{"i":297,"true":"plastic","pred":"plastic","conf":0.8757815361022949,"top3":["plastic","glass","metal"]},{"i":298,"true":"cardboard","pred":"trash","conf":0.338551789522171,"top3":["trash","plastic","paper"]},{"i":299,"true":"cardboard","pred":"cardboard","conf":0.8558083772659302,"top3":["cardboard","glass","plastic"]},{"i":300,"true":"metal","pred":"metal","conf":0.8692567944526672,"top3":["metal","glass","plastic"]},{"i":301,"true":"paper","pred":"paper","conf":0.9481114745140076,"top3":["paper","plastic","cardboard"]},{"i":302,"true":"plastic","pred":"plastic","conf":0.9431663155555725,"top3":["plastic","glass","metal"]},{"i":303,"true":"metal","pred":"metal","conf":0.5193600058555603,"top3":["metal","trash","paper"]},{"i":304,"true":"cardboard","pred":"cardboard","conf":0.8054633736610413,"top3":["cardboard","metal","plastic"]},{"i":305,"true":"paper","pred":"paper","conf":0.9180280566215515,"top3":["paper","cardboard","metal"]},{"i":306,"true":"paper","pred":"paper","conf":0.9892528653144836,"top3":["paper","cardboard","plastic"]},{"i":307,"true":"metal","pred":"glass","conf":0.5230228900909424,"top3":["glass","trash","metal"]},{"i":308,"true":"paper","pred":"trash","conf":0.8033541440963745,"top3":["trash","glass","paper"]},{"i":309,"true":"plastic","pred":"plastic","conf":0.9640045762062073,"top3":["plastic","glass","metal"]},{"i":310,"true":"plastic","pred":"plastic","conf":0.9655821323394775,"top3":["plastic","glass","metal"]},{"i":311,"true":"metal","pred":"metal","conf":0.41226714849472046,"top3":["metal","glass","cardboard"]},{"i":312,"true":"plastic","pred":"plastic","conf":0.7707698345184326,"top3":["plastic","glass","metal"]},{"i":313,"true":"glass","pred":"glass","conf":0.7232482433319092,"top3":["glass","metal","trash"]},{"i":314,"true":"metal","pred":"metal","conf":0.6970547437667847,"top3":["metal","trash","plastic"]},{"i":315,"true":"trash","pred":"trash","conf":0.800287127494812,"top3":["trash","plastic","paper"]},{"i":316,"true":"glass","pred":"glass","conf":0.9589252471923828,"top3":["glass","plastic","metal"]},{"i":317,"true":"cardboard","pred":"cardboard","conf":0.488559752702713,"top3":["cardboard","glass","trash"]},{"i":318,"true":"metal","pred":"metal","conf":0.8976882100105286,"top3":["metal","glass","plastic"]},{"i":319,"true":"plastic","pred":"plastic","conf":0.8630223274230957,"top3":["plastic","metal","glass"]},{"i":320,"true":"metal","pred":"metal","conf":0.3861236870288849,"top3":["metal","trash","plastic"]},{"i":321,"true":"plastic","pred":"cardboard","conf":0.8314706683158875,"top3":["cardboard","plastic","glass"]},{"i":322,"true":"paper","pred":"paper","conf":0.9226235747337341,"top3":["paper","cardboard","metal"]},{"i":323,"true":"metal","pred":"metal","conf":0.9866982698440552,"top3":["metal","plastic","glass"]},{"i":324,"true":"metal","pred":"glass","conf":0.4646965265274048,"top3":["glass","metal","plastic"]},{"i":325,"true":"metal","pred":"paper","conf":0.3520869314670563,"top3":["paper","cardboard","metal"]},{"i":326,"true":"metal","pred":"trash","conf":0.36010754108428955,"top3":["trash","glass","metal"]},{"i":327,"true":"plastic","pred":"paper","conf":0.46297019720077515,"top3":["paper","plastic","cardboard"]},{"i":328,"true":"metal","pred":"metal","conf":0.4598667621612549,"top3":["metal","plastic","trash"]},{"i":329,"true":"plastic","pred":"glass","conf":0.9541613459587097,"top3":["glass","trash","plastic"]},{"i":330,"true":"metal","pred":"metal","conf":0.5401889085769653,"top3":["metal","paper","cardboard"]},{"i":331,"true":"paper","pred":"paper","conf":0.982503354549408,"top3":["paper","cardboard","plastic"]},{"i":332,"true":"glass","pred":"glass","conf":0.9011219143867493,"top3":["glass","metal","plastic"]},{"i":333,"true":"cardboard","pred":"cardboard","conf":0.8225789070129395,"top3":["cardboard","plastic","glass"]},{"i":334,"true":"trash","pred":"trash","conf":0.48730552196502686,"top3":["trash","metal","paper"]},{"i":335,"true":"plastic","pred":"plastic","conf":0.6928955316543579,"top3":["plastic","paper","glass"]},{"i":336,"true":"glass","pred":"glass","conf":0.7986505031585693,"top3":["glass","metal","plastic"]},{"i":337,"true":"glass","pred":"plastic","conf":0.6866068243980408,"top3":["plastic","paper","trash"]},{"i":338,"true":"cardboard","pred":"metal","conf":0.40116772055625916,"top3":["metal","trash","paper"]},{"i":339,"true":"paper","pred":"paper","conf":0.9251610040664673,"top3":["paper","plastic","cardboard"]},{"i":340,"true":"glass","pred":"glass","conf":0.7143564224243164,"top3":["glass","trash","metal"]},{"i":341,"true":"plastic","pred":"plastic","conf":0.8467961549758911,"top3":["plastic","metal","glass"]},{"i":342,"true":"metal","pred":"glass","conf":0.5454954504966736,"top3":["glass","metal","trash"]},{"i":343,"true":"glass","pred":"metal","conf":0.7550910115242004,"top3":["metal","glass","plastic"]},{"i":344,"true":"plastic","pred":"paper","conf":0.935674786567688,"top3":["paper","plastic","cardboard"]},{"i":345,"true":"paper","pred":"trash","conf":0.465711772441864,"top3":["trash","glass","paper"]},{"i":346,"true":"metal","pred":"glass","conf":0.8608645796775818,"top3":["glass","metal","trash"]},{"i":347,"true":"plastic","pred":"plastic","conf":0.9653769135475159,"top3":["plastic","glass","metal"]},{"i":348,"true":"metal","pred":"glass","conf":0.45827943086624146,"top3":["glass","metal","trash"]},{"i":349,"true":"cardboard","pred":"cardboard","conf":0.9969991445541382,"top3":["cardboard","paper","trash"]},{"i":350,"true":"plastic","pred":"plastic","conf":0.8504268527030945,"top3":["plastic","glass","metal"]},{"i":351,"true":"cardboard","pred":"cardboard","conf":0.45969292521476746,"top3":["cardboard","glass","metal"]},{"i":352,"true":"plastic","pred":"plastic","conf":0.8341779112815857,"top3":["plastic","glass","metal"]},{"i":353,"true":"metal","pred":"metal","conf":0.6375192403793335,"top3":["metal","trash","plastic"]},{"i":354,"true":"glass","pred":"plastic","conf":0.49979260563850403,"top3":["plastic","glass","metal"]},{"i":355,"true":"plastic","pred":"metal","conf":0.6562760472297668,"top3":["metal","plastic","glass"]},{"i":356,"true":"glass","pred":"metal","conf":0.9122164845466614,"top3":["metal","glass","plastic"]},{"i":357,"true":"plastic","pred":"plastic","conf":0.8055561780929565,"top3":["plastic","metal","glass"]},{"i":358,"true":"paper","pred":"metal","conf":0.7696545124053955,"top3":["metal","trash","paper"]},{"i":359,"true":"paper","pred":"paper","conf":0.8851123452186584,"top3":["paper","plastic","cardboard"]},{"i":360,"true":"paper","pred":"paper","conf":0.936440110206604,"top3":["paper","metal","cardboard"]},{"i":361,"true":"plastic","pred":"metal","conf":0.5138648152351379,"top3":["metal","plastic","glass"]},{"i":362,"true":"plastic","pred":"glass","conf":0.584262490272522,"top3":["glass","cardboard","plastic"]},{"i":363,"true":"cardboard","pred":"cardboard","conf":0.9318671822547913,"top3":["cardboard","plastic","glass"]},{"i":364,"true":"cardboard","pred":"trash","conf":0.4660857319831848,"top3":["trash","plastic","metal"]},{"i":365,"true":"paper","pred":"paper","conf":0.8524566292762756,"top3":["paper","plastic","cardboard"]},{"i":366,"true":"glass","pred":"paper","conf":0.6328201293945312,"top3":["paper","plastic","trash"]},{"i":367,"true":"glass","pred":"glass","conf":0.7437880039215088,"top3":["glass","trash","plastic"]},{"i":368,"true":"glass","pred":"glass","conf":0.38283905386924744,"top3":["glass","metal","plastic"]},{"i":369,"true":"plastic","pred":"plastic","conf":0.9925493001937866,"top3":["plastic","glass","cardboard"]},{"i":370,"true":"plastic","pred":"plastic","conf":0.9934290051460266,"top3":["plastic","glass","metal"]},{"i":371,"true":"glass","pred":"plastic","conf":0.5711285471916199,"top3":["plastic","glass","metal"]},{"i":372,"true":"plastic","pred":"plastic","conf":0.8518639802932739,"top3":["plastic","metal","glass"]},{"i":373,"true":"plastic","pred":"plastic","conf":0.691092848777771,"top3":["plastic","glass","metal"]},{"i":374,"true":"metal","pred":"plastic","conf":0.4921143651008606,"top3":["plastic","glass","metal"]},{"i":375,"true":"plastic","pred":"plastic","conf":0.9966024160385132,"top3":["plastic","cardboard","metal"]},{"i":376,"true":"trash","pred":"trash","conf":0.7937109470367432,"top3":["trash","metal","plastic"]},{"i":377,"true":"glass","pred":"glass","conf":0.7583070993423462,"top3":["glass","trash","plastic"]},{"i":378,"true":"paper","pred":"paper","conf":0.9370104670524597,"top3":["paper","plastic","glass"]},{"i":379,"true":"glass","pred":"glass","conf":0.4769752323627472,"top3":["glass","cardboard","plastic"]}]},"hist":[{"epoch":0,"train_loss":1.4408536723296568,"val_macro_f1":0.2683929310232851,"val_acc":0.35092348284960423},{"epoch":1,"train_loss":1.292405533574825,"val_macro_f1":0.32554498492754397,"val_acc":0.42480211081794195},{"epoch":2,"train_loss":1.2306444844509141,"val_macro_f1":0.2933544161614337,"val_acc":0.40633245382585753},{"epoch":3,"train_loss":1.1738104394118711,"val_macro_f1":0.48897802813658164,"val_acc":0.5356200527704486},{"epoch":4,"train_loss":1.1436293572861684,"val_macro_f1":0.4292679911834089,"val_acc":0.46701846965699206},{"epoch":5,"train_loss":1.1251899856248053,"val_macro_f1":0.5467414344973847,"val_acc":0.5382585751978892},{"epoch":6,"train_loss":1.0708931733040787,"val_macro_f1":0.4791139859654703,"val_acc":0.5118733509234829},{"epoch":7,"train_loss":1.0580371801669781,"val_macro_f1":0.3533081880620821,"val_acc":0.41952506596306066},{"epoch":8,"train_loss":1.033671488589291,"val_macro_f1":0.47137447695371715,"val_acc":0.48284960422163586},{"epoch":9,"train_loss":0.9892895264862889,"val_macro_f1":0.48796303912817085,"val_acc":0.5435356200527705},{"epoch":10,"train_loss":0.9593160950759957,"val_macro_f1":0.5182004066205111,"val_acc":0.5329815303430079},{"epoch":11,"train_loss":0.9520138653155366,"val_macro_f1":0.5666847155830882,"val_acc":0.5804749340369393},{"epoch":12,"train_loss":0.8962609077470874,"val_macro_f1":0.595082755710677,"val_acc":0.6121372031662269},{"epoch":13,"train_loss":0.8728022858567906,"val_macro_f1":0.3481655361852663,"val_acc":0.41160949868073876},{"epoch":14,"train_loss":0.8878366893233217,"val_macro_f1":0.4450547392363249,"val_acc":0.5461741424802111},{"epoch":15,"train_loss":0.8244637790308819,"val_macro_f1":0.5156863900951622,"val_acc":0.5461741424802111},{"epoch":16,"train_loss":0.8028018134751471,"val_macro_f1":0.4790254078529941,"val_acc":0.5145118733509235},{"epoch":17,"train_loss":0.7545297561188089,"val_macro_f1":0.6194410480083873,"val_acc":0.6358839050131926},{"epoch":18,"train_loss":0.7375741765509903,"val_macro_f1":0.6260443709174656,"val_acc":0.6596306068601583},{"epoch":19,"train_loss":0.7235128437232108,"val_macro_f1":0.6118155967767045,"val_acc":0.6200527704485488},{"epoch":20,"train_loss":0.6953773930061996,"val_macro_f1":0.6501554165330125,"val_acc":0.6781002638522428},{"epoch":21,"train_loss":0.6643612622135905,"val_macro_f1":0.7142019408533281,"val_acc":0.7335092348284961},{"epoch":22,"train_loss":0.6471719250959509,"val_macro_f1":0.6281818395464668,"val_acc":0.6464379947229552},{"epoch":23,"train_loss":0.6229612854271452,"val_macro_f1":0.6890682845822806,"val_acc":0.7071240105540897},{"epoch":24,"train_loss":0.6187746632692501,"val_macro_f1":0.6935214256642827,"val_acc":0.7097625329815304},{"epoch":25,"train_loss":0.589005318432372,"val_macro_f1":0.6897561852142032,"val_acc":0.7097625329815304},{"epoch":26,"train_loss":0.596745124230018,"val_macro_f1":0.6813173371996902,"val_acc":0.6939313984168866},{"epoch":27,"train_loss":0.5835033133288854,"val_macro_f1":0.6954926942334585,"val_acc":0.712401055408971},{"epoch":28,"train_loss":0.5908075862340798,"val_macro_f1":0.7050151062658104,"val_acc":0.7229551451187335},{"epoch":29,"train_loss":0.5634746672880596,"val_macro_f1":0.7041319417487056,"val_acc":0.7229551451187335}]};
+const CLASSES = D.cnn.classes;
+const CM = D.cnn.confusion_matrix;
+const PC = D.cnn.per_class;
+const BASE = D.base.per_class;
+const ITEMS = D.preds.items;
+
+const $ = (id) => document.getElementById(id);
+const pct = (v, d = 1) => (v * 100).toFixed(d) + "%";
+
+/* headline numbers */
+$("kpis").innerHTML = [
+  { k: "Test accuracy", v: pct(D.cnn.accuracy), n: D.cnn.test_n + " held-out photos" },
+  { k: "Macro F1", v: D.cnn.macro_f1.toFixed(3), n: "six classes, equally weighted" },
+  { k: "Top-3 accuracy", v: pct(D.cnn.top3_accuracy), n: "right answer in the first three" },
+  { k: "Parameters", v: (D.cnn.params / 1000).toFixed(0) + "k", n: "trained from scratch, " + D.cnn.epochs + " epochs" },
+].map((x) => '<div class="kpi"><span class="k">' + x.k + '</span><span class="v">' + x.v + '</span><span class="n">' + x.n + "</span></div>").join("");
+
+/* confusion matrix */
+let mode = "count";
+let selected = null;
+
+function shade(v, max) {
+  if (!v) return "#ffffff";
+  const t = Math.min(1, Math.sqrt(v / max));
+  const r = Math.round(255 - t * 120), g = Math.round(250 - t * 130), b = Math.round(240 - t * 150);
+  return "rgb(" + r + "," + g + "," + b + ")";
+}
+
+function renderCM() {
+  const rowMax = CM.map((row) => row.reduce((a, b) => a + b, 0));
+  const max = Math.max(...CM.flat());
+  let html = "<thead><tr><th></th>";
+  CLASSES.forEach((c) => { html += '<th scope="col">' + c + "</th>"; });
+  html += "</tr></thead><tbody>";
+  CM.forEach((row, i) => {
+    html += '<tr><th class="rowh" scope="row">' + CLASSES[i] + "</th>";
+    row.forEach((v, j) => {
+      const share = rowMax[i] ? v / rowMax[i] : 0;
+      const label = mode === "count" ? String(v) : Math.round(share * 100) + "%";
+      const bg = mode === "count" ? shade(v, max) : shade(share * rowMax[i] * 1.2, max);
+      const sel = selected && selected[0] === i && selected[1] === j ? " sel" : "";
+      html += '<td><button type="button" class="' + sel.trim() + '" style="background:' + bg + '" data-i="' + i + '" data-j="' + j + '">' + label + "</button></td>";
+    });
+    html += "</tr>";
+  });
+  html += "</tbody>";
+  $("cm").innerHTML = html;
+  $("cm").querySelectorAll("button").forEach((b) => {
+    b.onclick = () => { selected = [Number(b.dataset.i), Number(b.dataset.j)]; renderCM(); renderReadout(); };
+  });
+  $("cm-note").textContent = mode === "count"
+    ? "Cell values are photo counts. Row totals are the number of test photos in that class."
+    : "Cell values are the share of that row's photos. The diagonal is recall for that class.";
+}
+
+function renderReadout() {
+  const el = $("readout");
+  if (!selected) {
+    const correct = CM.reduce((a, row, i) => a + row[i], 0);
+    el.innerHTML = '<p class="big">' + correct + " of " + D.cnn.test_n + " correct</p>" +
+      "<p>Pick any cell in the matrix to read that pair out. The largest off-diagonal cell is where the classifier does most of its damage.</p>" +
+      "<p>Every error here is a real photo it got wrong, not a hypothetical.</p>";
+    return;
+  }
+  const [i, j] = selected;
+  const v = CM[i][j];
+  const total = CM[i].reduce((a, b) => a + b, 0);
+  if (i === j) {
+    el.innerHTML = '<p class="big">' + v + " correct " + CLASSES[i] + "</p>" +
+      "<p>Recall for " + CLASSES[i] + ": " + pct(v / total) + " of " + total + " photos.</p>" +
+      "<p>The rest were spread across the other classes; the matrix shows where.</p>";
+    return;
+  }
+  const back = CM[j][i];
+  el.innerHTML = '<p class="big">' + v + " " + CLASSES[i] + " called " + CLASSES[j] + "</p>" +
+    "<p>That is " + pct(v / total) + " of all " + CLASSES[i] + " photos, and " + pct(v / CM.reduce((a, r) => a + r[j], 0)) + " of everything labelled " + CLASSES[j] + ".</p>" +
+    "<p>In the other direction, " + back + " " + CLASSES[j] + " photos were called " + CLASSES[i] + ".</p>";
+}
+
+$("btn-count").onclick = () => { mode = "count"; $("btn-count").setAttribute("aria-pressed", "true"); $("btn-pct").setAttribute("aria-pressed", "false"); renderCM(); };
+$("btn-pct").onclick = () => { mode = "pct"; $("btn-pct").setAttribute("aria-pressed", "true"); $("btn-count").setAttribute("aria-pressed", "false"); renderCM(); };
+
+renderCM();
+renderReadout();
+
+/* per class */
+const rows = CLASSES.map((c) => {
+  const p = PC[c];
+  return { c, n: p.support, prec: p.precision, rec: p.recall, f1: p["f1-score"], bf1: BASE[c]["f1-score"] };
+});
+$("perclass").querySelector("tbody").innerHTML = rows.map((r) =>
+  "<tr><td>" + r.c + '</td><td class="n">' + r.n + '</td><td class="n">' + r.prec.toFixed(2) +
+  '</td><td class="n">' + r.rec.toFixed(2) + '</td><td class="n">' + r.f1.toFixed(3) +
+  '</td><td><span class="bar"><span style="width:' + (r.f1 * 100).toFixed(0) + '%"></span></span></td></tr>'
+).join("");
+
+const worst = rows.slice().sort((a, b) => a.prec - b.prec)[0];
+const trashRow = CM[CLASSES.indexOf("trash")];
+const trashCol = CM.map((r) => r[CLASSES.indexOf("trash")]).reduce((a, b) => a + b, 0);
+$("weak").innerHTML = "<h3>The honest weakness</h3><p><b>" + worst.c + "</b> has a precision of " + worst.prec.toFixed(2) +
+  ". Of " + trashCol + " photos the model labelled trash, only " + CM[CLASSES.indexOf("trash")][CLASSES.indexOf("trash")] +
+  " actually were. It is the class a person would most want to trust, because a wrong label there means recyclable material goes to landfill — and it is the class the model is least reliable on.</p>";
+
+/* confidence bands */
+const bands = [[0, 0.4], [0.4, 0.6], [0.6, 0.8], [0.8, 1.0001]];
+const bt = bands.map(([lo, hi]) => {
+  const inBand = ITEMS.filter((x) => x.conf >= lo && x.conf < hi);
+  const right = inBand.filter((x) => x.true === x.pred).length;
+  return { label: Math.round(lo * 100) + "–" + Math.round(hi * 100) + "%", n: inBand.length, right, wrong: inBand.length - right };
+});
+$("conf").querySelector("tbody").innerHTML = bt.map((b) =>
+  "<tr><td>" + b.label + '</td><td class="n">' + b.n + '</td><td class="n">' + b.right + '</td><td class="n">' + b.wrong +
+  '</td><td class="n">' + (b.n ? pct(b.right / b.n) : "—") + "</td></tr>"
+).join("");
+
+const rescued = ITEMS.filter((x) => x.true !== x.pred && x.top3 && x.top3[0] !== x.true && x.top3.includes(x.true)).length;
+const wrong = ITEMS.filter((x) => x.true !== x.pred).length;
+$("conf-lede").textContent = "The network is right " + pct(D.cnn.accuracy) + " of the time, and its top-three answer contains the right class " +
+  pct(D.cnn.top3_accuracy) + " of the time. That gap is worth reading carefully: " + rescued + " of the " + wrong +
+  " misses had the correct label in second or third place, so the ranking is often better than the decision.";
+$("conf-note").textContent = "Confidence is the softmax value the model gave its chosen class. A well-calibrated model would have high accuracy in the high bands; the table shows whether it does.";
+
+/* comparison cards */
+const cnnCard = { k: "CNN from scratch", acc: D.cnn.accuracy, f1: D.cnn.macro_f1, extra: D.cnn.params.toLocaleString() + " parameters, 64×64 input, class-weighted loss" };
+const baseCard = { k: "Logistic regression", acc: D.base.accuracy, f1: D.base.macro_f1, extra: D.base.n_features.toLocaleString() + " features: 32×32 pixels plus colour histograms" };
+$("compare").innerHTML = [cnnCard, baseCard].map((c) =>
+  '<div class="card"><span class="k">' + c.k + "</span>" +
+  '<p style="font:500 30px/1 var(--serif);margin:6px 0 4px">' + pct(c.acc) + "</p>" +
+  '<p style="margin:0 0 10px;color:var(--muted);font-size:13px">accuracy · macro F1 ' + c.f1.toFixed(3) + "</p>" +
+  "<p>" + c.extra + "</p></div>"
+).join("") + '<div class="card"><span class="k">Gap</span>' +
+  '<p style="font:500 30px/1 var(--serif);margin:6px 0 4px">+' + ((D.cnn.accuracy - D.base.accuracy) * 100).toFixed(1) + " pts</p>" +
+  '<p style="margin:0 0 10px;color:var(--muted);font-size:13px">accuracy over the baseline</p>' +
+  "<p>Both models saw the same split. The convolutional layers are what buy the difference, at roughly five times the parameter count of the baseline's feature space.</p></div>";
+
+/* training curve */
+const canvas = $("curve");
+function fit() {
+  if (!canvas.dataset.h) canvas.dataset.h = String(parseFloat(getComputedStyle(canvas).height) || 300);
+  const h = parseFloat(canvas.dataset.h);
+  const w = canvas.clientWidth || 800;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+  canvas.style.height = h + "px";
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { ctx, w, h };
+}
+
+function drawCurve() {
+  const H = D.hist;
+  const { ctx, w, h } = fit();
+  ctx.clearRect(0, 0, w, h);
+  const padL = 42, padR = 44, padT = 16, padB = 30;
+  const iw = w - padL - padR, ih = h - padT - padB;
+  const n = H.length;
+  const x = (i) => padL + (iw * i) / Math.max(1, n - 1);
+  const f1max = 1;
+  const lossMax = Math.ceil(Math.max(...H.map((e) => e.train_loss)) * 10) / 10;
+  const yF1 = (v) => padT + ih - ih * (v / f1max);
+  const yLoss = (v) => padT + ih - ih * (v / lossMax);
+
+  ctx.strokeStyle = "#ebe4d4"; ctx.lineWidth = 1;
+  ctx.fillStyle = "#77705f"; ctx.font = "11px ui-monospace, monospace";
+  for (let v = 0; v <= 1.0001; v += 0.25) {
+    const yy = Math.round(yF1(v)) + .5;
+    ctx.beginPath(); ctx.moveTo(padL, yy); ctx.lineTo(w - padR, yy); ctx.stroke();
+    ctx.fillText(v.toFixed(2), 6, yy + 4);
+  }
+  // loss axis labels on the right
+  for (let v = 0; v <= lossMax + 1e-9; v += lossMax / 4) {
+    const yy = Math.round(yLoss(v)) + .5;
+    ctx.fillStyle = "#9a9384";
+    ctx.fillText(v.toFixed(2), w - padR + 6, yy + 4);
+  }
+  // epoch ticks
+  ctx.fillStyle = "#77705f";
+  H.forEach((e, i) => {
+    if (e.epoch % 5 !== 0) return;
+    const px = Math.round(x(i)) + .5;
+    ctx.strokeStyle = "#ebe4d4";
+    ctx.beginPath(); ctx.moveTo(px, padT + ih); ctx.lineTo(px, padT + ih + 4); ctx.stroke();
+    ctx.fillText(String(e.epoch), px - 4, padT + ih + 18);
+  });
+
+  // val f1 line
+  ctx.beginPath();
+  H.forEach((e, i) => { const px = x(i), py = yF1(e.val_macro_f1); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+  ctx.strokeStyle = "#8a5a12"; ctx.lineWidth = 2; ctx.stroke();
+
+  // best epoch marker
+  const best = H.reduce((a, b) => (b.val_macro_f1 > a.val_macro_f1 ? b : a), H[0]);
+  const bi = H.indexOf(best);
+  ctx.beginPath(); ctx.arc(x(bi), yF1(best.val_macro_f1), 4, 0, Math.PI * 2);
+  ctx.fillStyle = "#8a5a12"; ctx.fill();
+  ctx.fillStyle = "#423d35"; ctx.font = "11px system-ui, sans-serif";
+  ctx.fillText("best epoch " + best.epoch, Math.min(x(bi) + 8, w - padR - 70), yF1(best.val_macro_f1) - 8);
+
+  // loss line
+  ctx.beginPath();
+  H.forEach((e, i) => { const px = x(i), py = yLoss(e.train_loss); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+  ctx.strokeStyle = "#77705f"; ctx.lineWidth = 1.4; ctx.setLineDash([5, 4]); ctx.stroke(); ctx.setLineDash([]);
+
+  ctx.fillStyle = "#77705f"; ctx.font = "11px system-ui, sans-serif";
+  ctx.fillText("epoch", w - padR - 30, padT + ih + 18);
+}
+
+requestAnimationFrame(drawCurve);
+window.addEventListener("resize", () => { drawCurve(); });
+</script>
+</body>
+</html>

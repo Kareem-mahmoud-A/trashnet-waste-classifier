@@ -7,50 +7,51 @@
 <meta name="description" content="A from-scratch CNN sorts waste into six classes at 68.4% accuracy on 380 held-out photos. The confusion matrix, the per-class errors and the training run behind that number.">
 <style>
   :root{
-    --paper:#f6f2e9;
-    --paper-2:#fdfaf3;
-    --ink:#171512;
-    --ink-2:#423d35;
-    --muted:#77705f;
-    --rule:#dcd4c3;
-    --rule-2:#ebe4d4;
-    --accent:#8a5a12;
-    --accent-2:#b98428;
-    --bad:#8d2f1c;
-    --good:#3d6136;
+    --paper:#0b1115;
+    --paper-2:#121b22;
+    --ink:#edf4f7;
+    --ink-2:#b5c5cf;
+    --muted:#7e93a1;
+    --rule:#1f2e38;
+    --rule-2:#18242c;
+    --accent:#22c55e;
+    --accent-2:#38bdf8;
+    --bad:#f87171;
+    --good:#4ade80;
     --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-    --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,"Times New Roman",serif;
-    --sans:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    --serif:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    --sans:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
   }
   *{box-sizing:border-box}
-  body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 var(--sans)}
+  body{margin:0;background:var(--paper);color:var(--ink);font:14.5px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
   a{color:var(--accent);text-underline-offset:2px}
-  .wrap{max-width:1060px;margin:0 auto;padding:0 24px}
+  .wrap{max-width:1180px;margin:0 auto;padding:0 24px}
 
-  header.mast{border-bottom:1px solid var(--rule)}
-  header.mast .wrap{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:18px 0;flex-wrap:wrap}
-  .brand b{font:600 21px/1 var(--serif)}
-  .brand span{color:var(--muted);font-size:12.5px;letter-spacing:.09em;text-transform:uppercase;margin-left:12px}
-  .mast-note{font-size:12.5px;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}
+  header.mast{background:#070c0f;border-bottom:1px solid var(--rule)}
+  header.mast .wrap{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:16px 24px;flex-wrap:wrap}
+  .brand b{font:800 19px/1 var(--sans);color:#fff;letter-spacing:-.02em}
+  .brand span{color:var(--accent);font-size:11.5px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;margin-left:12px}
+  .mast-note{font-size:11.5px;font-weight:600;color:var(--ink-2);background:var(--paper-2);border:1px solid var(--rule);padding:5px 11px;border-radius:999px;letter-spacing:.05em;text-transform:uppercase}
 
-  section{padding:46px 0;border-top:1px solid var(--rule)}
+  section{padding:18px 0;border-top:0}
+  section .wrap{background:var(--paper-2);border:1px solid var(--rule);border-radius:12px;padding:22px 24px}
   section.first{border-top:0}
-  h2{font:500 26px/1.25 var(--serif);margin:0 0 10px;display:flex;gap:13px;align-items:baseline}
-  h2 .num{font:12px/1 var(--mono);color:var(--muted);letter-spacing:.08em;padding-top:6px}
-  h3{font:600 15px/1.3 var(--sans);margin:0 0 6px}
-  p{margin:0 0 14px}
-  .lede{color:var(--ink-2);max-width:68ch;font-size:16.5px}
+  h2{font:700 20px/1.25 var(--sans);margin:0 0 10px;display:flex;gap:10px;align-items:center;color:#fff;letter-spacing:-.02em}
+  h2 .num{font:700 11px/1 var(--mono);color:var(--accent);background:rgba(34,197,94,.14);padding:4px 7px;border-radius:6px}
+  h3{font:700 14.5px/1.3 var(--sans);margin:0 0 6px;color:#fff}
+  p{margin:0 0 12px}
+  .lede{color:var(--ink-2);max-width:72ch;font-size:14.5px}
 
   /* headline */
-  .hero{padding:44px 0 10px}
-  .hero h1{font:500 clamp(30px,4.4vw,44px)/1.15 var(--serif);margin:0 0 14px;letter-spacing:-.01em;max-width:20ch}
-  .hero .sub{color:var(--ink-2);max-width:60ch;font-size:16.5px}
-  .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);margin-top:26px}
-  .kpi{padding:18px 18px 16px;border-right:1px solid var(--rule-2)}
-  .kpi:last-child{border-right:0}
-  .kpi .k{font:11.5px/1 var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);display:block;margin-bottom:9px}
-  .kpi .v{font:500 34px/1 var(--serif);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
-  .kpi .n{font-size:12.5px;color:var(--muted);margin-top:6px;display:block}
+  .hero{padding:24px 0 10px}
+  .hero h1{font:800 clamp(24px,3.2vw,34px)/1.18 var(--sans);margin:0 0 10px;letter-spacing:-.025em;max-width:28ch;color:#fff}
+  .hero .sub{color:var(--ink-2);max-width:68ch;font-size:14.5px}
+  .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:20px}
+  .kpi{padding:16px 18px;background:var(--paper-2);border:1px solid var(--rule);border-top:3px solid var(--accent);border-radius:12px}
+  .kpi:nth-child(2){border-top-color:var(--accent-2)}
+  .kpi .k{font:700 11px/1 var(--sans);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);display:block;margin-bottom:8px}
+  .kpi .v{font:800 28px/1.1 var(--sans);font-variant-numeric:tabular-nums;letter-spacing:-.02em;color:#fff}
+  .kpi .n{font-size:12px;color:var(--muted);margin-top:5px;display:block}
 
   /* matrix */
   .matrix-wrap{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:34px;align-items:start}
@@ -59,8 +60,8 @@
   table.cm th.rowh{text-align:right;padding-right:8px;white-space:nowrap}
   table.cm td{padding:0}
   table.cm button{
-    width:100%;border:1px solid var(--paper);background:#fff;padding:11px 4px;font:inherit;cursor:pointer;
-    font-variant-numeric:tabular-nums;color:var(--ink)
+    width:100%;border:1px solid var(--paper);background:#16222a;padding:11px 4px;font:inherit;cursor:pointer;
+    font-variant-numeric:tabular-nums;color:#0b1115;font-weight:700
   }
   table.cm button:hover{outline:2px solid var(--accent);outline-offset:-2px}
   table.cm button.sel{outline:2px solid var(--ink);outline-offset:-2px}
@@ -117,7 +118,6 @@
     table.cm button{padding:9px 2px;font-size:12px}
   }
 </style>
-<style id="tbl-scroll-fix">.tbl-scroll{overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}.tbl-scroll>table{min-width:0}.matrix-wrap>div{min-width:0}.scroll{min-width:0;max-width:100%}@media(max-width:720px){.matrix-wrap{grid-template-columns:1fr!important}table.cm{font-size:11px}table.cm th,table.cm td{padding:4px 3px}}</style>
 </head>
 <body>
 
@@ -446,6 +446,5 @@ function drawCurve() {
 requestAnimationFrame(drawCurve);
 window.addEventListener("resize", () => { drawCurve(); });
 </script>
-<script>document.querySelectorAll('table').forEach(function(t){if(t.parentElement&&t.parentElement.classList.contains('tbl-scroll'))return;var d=document.createElement('div');d.className='tbl-scroll';t.parentNode.insertBefore(d,t);d.appendChild(t);});</script>
 </body>
 </html>

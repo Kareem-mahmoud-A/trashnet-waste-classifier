@@ -131,15 +131,15 @@
 <main>
   <section class="hero first">
     <div class="wrap">
-      <h1>A waste classifier that is right 68% of the time, and sure about the wrong 32%</h1>
-      <p class="sub">A convolutional network built from scratch sorts waste photos into cardboard, glass, metal, paper, plastic and trash. It was scored once, on 380 photos it never saw. This page shows the whole score — including the class it fails at, and the fact that its own weights are not in this repository.</p>
+      <h1>How well does a from-scratch CNN sort six recycling waste classes — and where does it fail?</h1>
+      <p class="sub"><strong>Offline evaluation on 380 held-out test photos</strong> (TrashNet benchmark, 2,527 total images; not a live camera/upload classifier). Accuracy alone (68.4%) hides uneven performance across classes, so Macro-F1 (0.672) and the full confusion matrix are reported below.</p>
       <div class="kpis" id="kpis"></div>
     </div>
   </section>
 
   <section>
     <div class="wrap">
-      <h2><span class="num">01</span> Where the errors actually go</h2>
+      <h2><span class="num">01</span> Which waste classes does the CNN confuse most often?</h2>
       <p class="lede">Rows are the true class, columns are what the network said. A strong diagonal is what a working classifier looks like; the bright cells off it are the story. Pick a cell to read it out.</p>
       <div class="matrix-wrap">
         <div>

@@ -117,6 +117,7 @@
     table.cm button{padding:9px 2px;font-size:12px}
   }
 </style>
+<style id="tbl-scroll-fix">.tbl-scroll{overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}.tbl-scroll>table{min-width:0}.matrix-wrap>div{min-width:0}.scroll{min-width:0;max-width:100%}@media(max-width:720px){.matrix-wrap{grid-template-columns:1fr!important}table.cm{font-size:11px}table.cm th,table.cm td{padding:4px 3px}}</style>
 </head>
 <body>
 
@@ -445,5 +446,6 @@ function drawCurve() {
 requestAnimationFrame(drawCurve);
 window.addEventListener("resize", () => { drawCurve(); });
 </script>
+<script>document.querySelectorAll('table').forEach(function(t){if(t.parentElement&&t.parentElement.classList.contains('tbl-scroll'))return;var d=document.createElement('div');d.className='tbl-scroll';t.parentNode.insertBefore(d,t);d.appendChild(t);});</script>
 </body>
 </html>
